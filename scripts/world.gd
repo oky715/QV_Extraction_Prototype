@@ -130,7 +130,8 @@ static func light(to: Node) -> void:
 	env.ambient_light_color = Color("8da9b8")
 	env.ambient_light_energy = 0.68
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.glow_enabled = true
+	# OpenGL(호환) 렌더러에서는 빛번짐이 배경 전체를 밝혀 끈다
+	env.glow_enabled = RenderingServer.get_current_rendering_method() != "gl_compatibility"
 	env.glow_intensity = 0.5
 	env.glow_bloom = 0.04
 	env.glow_hdr_threshold = 1.1
