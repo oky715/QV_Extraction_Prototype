@@ -12,7 +12,7 @@
 
 | 플랫폼 | 파일 | 실행 |
 |---|---|---|
-| Windows 10/11 (64비트) | `QV_Extraction_Prototype_Windows_v0.3.zip` | 압축을 풀고 `QV_Extraction_Prototype.exe` 실행 |
+| Windows 10/11 (64비트) | `QV_Extraction_Prototype_Windows_v0.4.zip` | 압축을 풀고 `QV_Extraction_Prototype.exe` 실행 |
 
 - 설치는 필요 없습니다.
 - 코드 서명을 하지 않은 개인 프로젝트라 "Windows의 PC 보호" 창이 뜰 수 있습니다. **추가 정보 → 실행**을 누르면 됩니다.
