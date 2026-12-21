@@ -45,6 +45,12 @@ var toast_t := 0.0
 var raider_queue: Array[Dictionary] = []
 var raiders_on := true
 var raider_log := {"in": 0, "down": 0, "out": 0, "lost": 0}
+## 바닥 꾸러미: 가방에 다 넣지 못한 것, 버린 것, 쓰러진 레이더의 가방. {"p", "items", "node", "bag"}
+var piles: Array[Dictionary] = []
+## 상자 내용물(회복약, 총)은 따로 굴린다. 기계 배치와 다른 검사의 무작위 흐름을 흔들지 않는다.
+var loot_rng := RandomNumberGenerator.new()
+## 0 이상이면 상자 내용물 무작위를 이 값으로 고정한다(검사용).
+static var loot_seed := -1
 
 
 func setup(m: String) -> void:
@@ -60,6 +66,16 @@ func setup(m: String) -> void:
 	# 시작점은 여러 곳 가운데 판마다 하나. 같은 길을 외우지 못하게 한다.
 	var starts := grid.find("P")
 	player.pos = starts[randi() % starts.size()]
+	if loot_seed >= 0:
+		loot_rng.seed = loot_seed
+	else:
+		loot_rng.randomize()
+	if m == "raid":
+		# 장착한 창고 총과 챙긴 회복약을 꺼낸다. 살아 나오지 못하면 함께 잃는다.
+		var out := Game.carry_out()
+		for k in out.meds:
+			player.meds[k] = int(player.meds.get(k, 0)) + int(out.meds[k])
+		player.refresh_quick()
 	if m == "raid" and raiders_on:
 		# 레이더 일정은 따로 굴린다. 기계 배치와 다른 무작위 흐름을 흔들지 않는다.
 		var rng := RandomNumberGenerator.new()
@@ -338,7 +354,12 @@ func spawn_raider(p: Vector2, gun_id := "") -> Raider:
 	r.setup(self, "raider", p)
 	var used := enemies.filter(func(e): return e is Raider).map(func(e): return e.callsign)
 	var names := Raider.CALLS.filter(func(n): return not n in used)
-	r.arm(gun_id if gun_id != "" else String(Game.rules.raiders.guns.pick_random()), names.pick_random() if names.size() > 0 else "레이더")
+	# 총을 정해 주지 않으면(실제 판) 등급까지 굴린다. 쓰러뜨리면 그 총이 떨어진다.
+	var it := {}
+	if gun_id == "":
+		gun_id = String(Game.rules.raiders.guns.pick_random())
+		it = Inv.roll_gun(loot_rng, Game.rules.drops.raider.grade, gun_id)
+	r.arm(gun_id, names.pick_random() if names.size() > 0 else "레이더", it)
 	enemies.append(r)
 	raider_log["in"] += 1
 	return r
@@ -469,24 +490,24 @@ func _open(c: Dictionary) -> void:
 	c.lid.position += Vector3(0, 0.25, -0.35)
 	c.lamp.visible = false
 	Sfx.play("crate", c.p)
-	if c.get("drop", {}).size() > 0:
-		var row := 0
-		for k in c.drop:
-			if int(c.drop[k]) > 0:
-				_give(k, int(c.drop[k]), c.p, row)
-				row += 1
-	elif c.fuse:
-		_give("fuse", 1, c.p, 0)
-		_give("chip", 2, c.p, 1)
+	var got := []
+	if c.fuse:
+		got = [_mat("fuse", 1), _mat("chip", 2)]
 	elif c.rich:
-		_give("scrap", randi_range(4, 6), c.p, 0)
-		_give("chip", randi_range(2, 3), c.p, 1)
+		got = [_mat("scrap", randi_range(4, 6)), _mat("chip", randi_range(2, 3))]
 		if randf() < 0.35:
-			_give("core", 1, c.p, 2)
+			got.append(_mat("core", 1))
 	else:
-		_give("scrap", randi_range(3, 5), c.p, 0)
+		got = [_mat("scrap", randi_range(3, 5))]
 		if randf() < 0.6:
-			_give("chip", randi_range(1, 2), c.p, 1)
+			got.append(_mat("chip", randi_range(1, 2)))
+	if not c.fuse:
+		var D: Dictionary = Game.rules.drops["rich" if c.rich else "crate"]
+		if loot_rng.randf() < float(D.med):
+			got.append({"t": "med", "k": Inv.pick(loot_rng, Game.rules.drops.med_kind), "n": 1})
+		if loot_rng.randf() < float(D.gun):
+			got.append({"t": "gun", "item": Inv.roll_gun(loot_rng, D.grade)})
+	offer(got, c.p)
 	var g := player.gun()
 	if not g.uses_heat() and g.mags < int(g.d.mags):
 		g.mags += 1
@@ -510,13 +531,16 @@ func raider_open(c: Dictionary, r: Raider) -> void:
 		r.bag.core += 1
 
 
-## 쓰러진 레이더는 모은 것을 가방째 떨어뜨린다. 누가 쓰러뜨렸든 먼저 줍는 사람의 것이다.
+## 쓰러진 레이더는 모은 것과 든 총을 가방째 떨어뜨린다. 누가 쓰러뜨렸든 먼저 줍는 사람의 것이다.
 func _drop_bag(r: Raider) -> void:
-	var b := {"scrap": int(r.bag.scrap) + 2, "chip": int(r.bag.chip) + 1, "core": int(r.bag.core)}
-	_crate(r.pos, false, true)
-	var c: Dictionary = crates[-1]
-	c.drop = b
-	c.bag = true
+	var items := [_mat("scrap", int(r.bag.scrap) + 2), _mat("chip", int(r.bag.chip) + 1)]
+	if int(r.bag.core) > 0:
+		items.append(_mat("core", int(r.bag.core)))
+	if r.medkits > 0:
+		items.append({"t": "med", "k": "medkit", "n": r.medkits})
+	if r.gun:
+		items.append({"t": "gun", "item": r.gun.item})
+	drop_pile(r.pos, items, true)
 
 
 func on_raider_out(r: Raider) -> void:
@@ -524,9 +548,121 @@ func on_raider_out(r: Raider) -> void:
 	say("%s 가방을 들고 빠져나갔다" % _josa(r.callsign, "이", "가"))
 
 
-func _give(k: String, n: int, p: Vector2, row: int) -> void:
-	player.bag[k] += n
-	text(p - Vector2(1, 1) * 0.5 * row, "%s +%d" % [Game.rules.loot[k].name, n], Color("ffe3a3"))
+func _give(k: String, n: int, p: Vector2, _row: int) -> void:
+	offer([_mat(k, n)], p)
+
+
+static func _mat(k: String, n: int) -> Dictionary:
+	return {"t": "mat", "k": k, "n": n}
+
+
+## 상자나 기계에서 나온 것. 무거움 단계(가방 100%)까지는 알아서 줍고,
+## 더 넣으면 무거워지는 것과 총은 바닥 꾸러미로 남겨 플레이어가 고르게 한다.
+func offer(items: Array, p: Vector2) -> void:
+	var left := []
+	var row := 0
+	for e in items:
+		if e.t != "gun":
+			var n := player.stow(e, float(Game.rules.inventory.auto))
+			if n > 0:
+				text(p - Vector2(1, 1) * 0.5 * row, "%s +%d" % [Inv.entry_name(e), n], Inv.entry_color(e))
+				row += 1
+			if int(e.n) <= 0:
+				continue
+		left.append(e)
+	if left.is_empty():
+		return
+	drop_pile(p, left)
+	var heavy := left.any(func(e): return e.t != "gun")
+	text(p + Vector2(0.6, -0.6), "가방이 무겁다" if heavy else Inv.entry_name(left[0]), Color("ffc53d") if heavy else Inv.entry_color(left[0]))
+
+
+## 바닥에 꾸러미를 둔다. 가까이 있는 꾸러미가 있으면 거기에 합친다.
+func drop_pile(p: Vector2, items: Array, bag := false) -> Dictionary:
+	for q in piles:
+		if q.p.distance_to(p) < 1.2 and q.bag == bag:
+			q.items.append_array(items)
+			return q
+	var n := Node3D.new()
+	n.position = Vector3(p.x, 0, p.y)
+	add_child(n)
+	var tone := "a0566f" if bag else "6b5b45"
+	Shapes.box(n, Vector3(0.62, 0.34, 0.48), Vector3(0, 0.17, 0), tone)
+	Shapes.box(n, Vector3(0.66, 0.06, 0.12), Vector3(0, 0.36, 0), "ff7ab6" if bag else "ffc53d", 1.4)
+	var q := {"p": p, "items": items, "node": n, "bag": bag}
+	piles.append(q)
+	return q
+
+
+## 플레이어 곁(2 m 안)의 꾸러미. 없으면 빈 사전.
+func near_pile() -> Dictionary:
+	var best := {}
+	var bd := 2.0
+	for q in piles:
+		var d := player.pos.distance_to(q.p)
+		if d < bd and not q.items.is_empty():
+			best = q
+			bd = d
+	return best
+
+
+func _tidy(q: Dictionary) -> void:
+	q.items = q.items.filter(func(e): return e.t == "gun" or int(e.n) > 0)
+	if q.items.is_empty():
+		q.node.queue_free()
+		piles.erase(q)
+
+
+## 꾸러미의 i번째를 가방에 넣는다. 과적(150%)까지 넣을 수 있다.
+func pick_up(q: Dictionary, i: int) -> bool:
+	var e: Dictionary = q.items[i]
+	var n := player.stow(e, float(Game.rules.inventory.max))
+	if n <= 0:
+		text(player.pos, "가방에 자리가 없다" if player.slots_used() >= player.slots_max() else "너무 무겁다", Color("ff8a6a"))
+		return false
+	if e.t == "gun":
+		q.items.remove_at(i)
+	Sfx.play("click")
+	_tidy(q)
+	return true
+
+
+func pick_all(q: Dictionary) -> int:
+	var got := 0
+	var i := 0
+	while i < q.items.size():
+		var e: Dictionary = q.items[i]
+		var n := player.stow(e, float(Game.rules.inventory.max))
+		got += n
+		if e.t == "gun" and n > 0:
+			q.items.remove_at(i)
+			continue
+		i += 1
+	if got > 0:
+		Sfx.play("click")
+	else:
+		text(player.pos, "너무 무겁다", Color("ff8a6a"))
+	_tidy(q)
+	return got
+
+
+## 꾸러미의 총을 손에 든다. 들고 있던 총은 그 자리에 내려놓는다.
+func swap_from(q: Dictionary, i: int) -> void:
+	var e: Dictionary = q.items[i]
+	q.items[i] = {"t": "gun", "item": player.swap_in(e.item)}
+
+
+## 가방에서 꺼내 발밑에 내려놓는다.
+func drop_from_bag(t: String, k: String, n: int) -> void:
+	var e := player.remove(t, k, n)
+	if not e.is_empty():
+		drop_pile(player.pos, [e])
+		Sfx.play("click")
+
+
+func drop_spare(j: int) -> void:
+	drop_pile(player.pos, [{"t": "gun", "item": player.spare.pop_at(j)}])
+	Sfx.play("click")
 
 
 # ---------- 소음과 경보 ----------
@@ -1127,14 +1263,20 @@ func on_enemy_dead(e: Enemy, quiet: bool) -> void:
 	if mode != "raid":
 		return
 	var n := int(e.d.loot)
+	var got := []
 	if e.kind == "sorter":
-		_give("core", 2, e.pos, 2)
-		_give("chip", 6, e.pos, 1)
+		got = [_mat("core", 2), _mat("chip", 6)]
 	elif e.kind == "bulwark":
-		_give("core", 1, e.pos, 1)
+		got = [_mat("core", 1)]
 	elif n >= 3 and randf() < 0.45:
-		_give("chip", 1, e.pos, 1)
-	_give("scrap", maxi(1, n - randi_range(0, 1)), e.pos, 0)
+		got = [_mat("chip", 1)]
+	got.push_front(_mat("scrap", maxi(1, n - randi_range(0, 1))))
+	# 해체한 기계의 부품. 무게가 있어 거점 꾸미기 재료와 가방 사이에서 고르게 한다.
+	if Game.rules.parts.has(e.kind):
+		got.append({"t": "part", "k": e.kind, "n": 1})
+	if e.kind == "sorter":
+		got.append({"t": "gun", "item": Inv.roll_gun(loot_rng, Game.rules.drops.boss.grade)})
+	offer(got, e.pos)
 
 
 func on_player_hurt(dmg: float, by: String) -> void:
@@ -1159,4 +1301,12 @@ func _finish(ok: bool, way: String) -> void:
 
 
 func _result() -> Dictionary:
-	return {"ok": get_meta("ok"), "way": get_meta("way"), "bag": player.bag.duplicate(), "kills": kills, "time": float(Game.rules.raid.time) - time_left, "hits": log_hits, "alarm": alarm_step, "hp": player.hp, "hurt": hurt_log, "raiders": raider_log}
+	var arms := []
+	for g in player.guns:
+		if not g.item.get("free", false):
+			arms.append(g.item)
+	for it in player.spare:
+		if not it.get("free", false):
+			arms.append(it)
+	return {"ok": get_meta("ok", false), "way": get_meta("way", ""), "bag": player.bag.duplicate(), "kills": kills, "arms": arms,
+		"meds": player.meds.duplicate(), "issued": player.issued, "parts": player.parts.duplicate(), "loadout": player.guns.map(func(g): return g.item), "time": float(Game.rules.raid.time) - time_left, "hits": log_hits, "alarm": alarm_step, "hp": player.hp, "hurt": hurt_log, "raiders": raider_log}

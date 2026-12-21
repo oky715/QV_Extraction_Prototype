@@ -12,8 +12,10 @@ var checks := 0
 
 func _ready() -> void:
 	seed(7)
+	World.loot_seed = 7
 	# 플레이어의 저장 기록과 상관없이 같은 조건에서 검사한다. 저장 파일에는 쓰지 않는다.
-	Game.save.merge({"scrap": 10, "chip": 0, "core": 0, "bench": 0, "armory": 0, "garden": 0, "store": 0, "loadout": ["longpole", "sparrow"], "raids": 0, "escapes": 0, "layout": Housing.repair([]), "stash": {}, "parts": {}}, true)
+	Game.save.merge({"scrap": 10, "chip": 0, "core": 0, "bench": 0, "armory": 0, "garden": 0, "store": 0, "loadout": ["longpole", "sparrow"], "raids": 0, "escapes": 0, "layout": Housing.repair([]), "stash": {}, "parts": {},
+		"arms": [], "meds": {}, "take": {}, "uid": 1}, true)
 	await get_tree().process_frame
 	match job:
 		"test": _test()
@@ -249,6 +251,7 @@ func _test() -> void:
 
 	_test_parts()
 	_test_lose()
+	_test_inv()
 
 	# 동시 사격 제한
 	w = fresh("range")
@@ -301,6 +304,99 @@ func _test() -> void:
 
 ## 거점 격자: 칸 검사, 붙였을 때의 효과, 재료와 부품, 저장 복구.
 ## 적이 플레이어를 놓치면 마지막으로 본 곳을 뒤지고, 시간이 지나면 다른 구역으로 옮겨 순찰한다.
+func _test_inv() -> void:
+	var keep: Dictionary = Game.save.duplicate(true)
+	# 등급: 같은 종류라도 피해가 조금 오르고 특성이 붙는다. 종류가 정한 역할은 그대로다.
+	var base := Inv.stats(Inv.basic("swarm"))
+	var hero := Inv.stats({"id": "swarm", "g": 3, "tr": ["mag", "grip"]})
+	ok(near(float(hero.dmg), float(base.dmg) * 1.2) and int(hero.mag) > int(base.mag) and float(hero.spread_max) < float(base.spread_max), "영웅 기관단총 %.1f / %d" % [hero.dmg, hero.mag])
+	ok(hero.get("class") == base.get("class") and float(Game.guns.swarm.dmg) == float(base.dmg), "등급은 분류를 바꾸지 않고 원본도 그대로")
+	ok(Inv.gun_name({"id": "awl", "g": 2, "tr": []}) == "희귀 " + String(Game.guns.awl.name), "등급 이름")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 3
+	var hist := [0, 0, 0, 0]
+	for i in 400:
+		var it := Inv.roll_gun(rng, Game.rules.drops.crate.grade)
+		hist[int(it.g)] += 1
+		if it.tr.size() != int(Game.rules.grades[int(it.g)].traits):
+			hist = [-1, 0, 0, 0]
+			break
+	ok(hist[0] > hist[1] and hist[1] > hist[2] and hist[2] > hist[3] and hist[0] > 0, "상자 총 등급 분포 %s" % [hist])
+	# 무게와 칸: 상자를 열면 100%까지만 알아서 담고 나머지는 바닥 꾸러미로 남는다.
+	var w := fresh("raid")
+	for e in w.enemies.duplicate():
+		e._die(true)
+	w.enemies.clear()
+	w.raider_queue.clear()
+	var pl := w.player
+	# 기계를 치우며 들어온 전리품은 비운다.
+	pl.bag = {"scrap": 0, "chip": 0, "core": 0, "fuse": 0}
+	pl.parts = {}
+	for qq in w.piles.duplicate():
+		qq.items.clear()
+		w._tidy(qq)
+	ok(pl.tier() == 0 and pl.med_total() == Game.medkits() and pl.quick_kind(0) == "medkit", "출발 가방 %d %d %d %s" % [pl.tier(), pl.med_total(), Game.medkits(), pl.quick])
+	w.offer([{"t": "mat", "k": "scrap", "n": 200}], pl.pos)
+	ok(pl.ratio() <= 1.0001 and pl.ratio() > 0.9 and w.piles.size() == 1, "자동 줍기는 100%%까지 %.4f 꾸러미 %d" % [pl.ratio(), w.piles.size()])
+	ok(pl.tier() == 2 and near(pl.weight_factor(), float(Game.rules.inventory.tiers[2].speed)), "무거움 단계")
+	var q: Dictionary = w.piles[0]
+	pl.pos = q.p
+	w.pick_all(q)
+	ok(pl.ratio() <= float(Game.rules.inventory.max) + 0.001 and pl.tier() == 3, "직접 주우면 과적까지 %.2f" % pl.ratio())
+	pl.cmd.move = Vector2(1, 0)
+	w._physics_process(DT)
+	ok(not pl.running, "과적이면 달리지 못한다")
+	pl.cmd.move = Vector2.ZERO
+	w.drop_from_bag("mat", "scrap", int(pl.bag.scrap))
+	ok(pl.tier() == 0 and int(pl.bag.scrap) == 0 and not w.near_pile().is_empty(), "버리면 발밑에 남는다 %d %d %d" % [pl.tier(), pl.bag.scrap, w.piles.size()])
+	for qq in w.piles.duplicate():
+		qq.items.clear()
+		w._tidy(qq)
+	ok(w.piles.is_empty(), "빈 꾸러미 정리")
+	# 칸 수: 재료 종류가 칸을 넘으면 무게가 남아도 넣지 못한다.
+	var used := pl.slots_used()
+	var free := pl.slots_max() - used
+	ok(pl.room("mat", "chip", 1000, 9.0) == free * int(Game.rules.loot.chip.stack), "칸 한도 %d칸 %d" % [free, pl.room("mat", "chip", 1000, 9.0)])
+	# 회복약: 빠른 칸 두 개. 각성제는 체력 대신 이동 속도를 올린다.
+	pl.meds = {"bandage": 1, "stim": 1}
+	pl.refresh_quick()
+	var bi: int = pl.quick.find("bandage")
+	ok(bi >= 0 and pl.quick.has("stim"), "빠른 칸 채우기 %s" % [pl.quick])
+	pl.hp = 30.0
+	pl.cmd.heal = bi == 0
+	pl.cmd.heal2 = bi == 1
+	run(w, float(Game.rules.meds.bandage.time) + 0.2)
+	ok(near(pl.hp, 30.0 + float(Game.rules.meds.bandage.heal) + float(Housing.bonus(Game.save.layout).heal), 0.5) and pl.quick_kind(bi) == "", "붕대 %.0f" % pl.hp)
+	pl.cmd.heal = pl.quick.find("stim") == 0
+	pl.cmd.heal2 = pl.quick.find("stim") == 1
+	run(w, float(Game.rules.meds.stim.time) + 0.2)
+	ok(pl.boost_t > 0.0 and pl.med_total() == 0, "각성제")
+	# 총: 바닥의 총과 바꿔 들면 들던 총이 그 자리에 남는다.
+	var it := {"id": "awl", "g": 2, "tr": ["quick"]}
+	w.drop_pile(pl.pos, [{"t": "gun", "item": it}])
+	var old := pl.gun().item
+	w.swap_from(w.piles[-1], 0)
+	ok(pl.gun().id == "awl" and is_same(w.piles[-1].items[0].item, old), "바꿔 들기")
+	ok(near(float(pl.gun().d.reload), float(Game.guns.awl.reload) * 0.7), "특성 적용")
+	w.pick_up(w.piles[-1], 0)
+	ok(pl.spare.size() == 1 and w.piles.is_empty(), "예비 총 가방에 넣기")
+	# 탈출: 손에 든 희귀 총이 창고에 들어가고 장착 칸을 가리킨다. 기본 지급 총은 쌓이지 않는다.
+	pl.parts = {"tick": 2}
+	pl.meds = {"medkit": pl.issued + 1}
+	var r := w._result()
+	r.ok = true
+	Game.bring_home(r)
+	ok(Game.save.arms.size() == 1 and Game.save.arms[0].id == "awl" and Game.loadout_item(pl.cur).id == "awl", "탈출하면 총이 창고로 %s" % [Game.save.loadout])
+	ok(int(Game.save.meds.get("medkit", 0)) == 1 and int(Game.save.parts.get("tick", 0)) >= 2, "기본 구급낭은 빼고 회복약, 부품 보관")
+	# 다음 출격: 창고 총을 꺼낸다. 죽으면 잃는다.
+	var w2 := fresh("raid")
+	ok(Game.save.arms.is_empty() and w2.player.gun().id == "awl" or w2.player.guns.any(func(g): return g.id == "awl"), "창고 총을 들고 출격")
+	Game.save.take = {}
+	Game._fix_loadout()
+	ok(Game.save.loadout.all(func(x): return x is String), "잃은 총은 장착 칸에서 기본 총으로")
+	Game.save = keep
+
+
 func _test_lose() -> void:
 	var w := fresh("raid")
 	var g := w.grid
@@ -662,16 +758,19 @@ func _raider_checks() -> void:
 	r.take(Gun.new("spark").hit_data(), Vector2.RIGHT)
 	var b := hp0 - r.hp
 	ok(near(a, 16.0 * 1.3, 0.1) and near(b, 7.0 * 0.4, 0.1), "대인 배율 %.1f %.1f" % [a, b])
-	# 쓰러지면 가방이 상자로 남고, 열면 플레이어 가방으로 들어온다.
+	# 쓰러지면 가방과 든 총이 바닥 꾸러미로 남는다. 다가가서 골라 줍는다.
 	r.bag = {"scrap": 5, "chip": 2, "core": 1}
-	var n := w.crates.size()
+	var n := w.piles.size()
 	r.dash_t = 0.0
 	r.take({"dmg": 999.0}, Vector2.RIGHT)
-	ok(r.state == Enemy.S.DEAD and w.crates.size() == n + 1 and w.crates[-1].get("bag", false), "레이더 가방 떨어짐")
+	ok(r.state == Enemy.S.DEAD and w.piles.size() == n + 1 and w.piles[-1].bag, "레이더 가방 떨어짐")
+	ok(w.piles[-1].items.any(func(e): return e.t == "gun" and e.item.id == r.gun.id), "레이더 총 떨어짐")
 	ok(int(w.kills.get("raider", 0)) == 1 and w.raider_log.down == 1, "레이더 처치 기록")
 	var before: int = w.player.bag.scrap
-	w._open(w.crates[-1])
-	ok(w.player.bag.scrap == before + 7 and w.player.bag.core >= 1, "가방 줍기 %d" % (w.player.bag.scrap - before))
+	w.player.pos = w.piles[-1].p
+	ok(w.near_pile() == w.piles[-1], "꾸러미 곁")
+	w.pick_all(w.piles[-1])
+	ok(w.player.bag.scrap == before + 7 and w.player.bag.core >= 1 and w.player.spare.size() == 1, "가방 줍기 %d" % (w.player.bag.scrap - before))
 	# 기계는 레이더도 침입자로 본다. 파수병과 레이더를 마주 세우면 서로 쏜다.
 	var w2 := fresh("raid")
 	for e in w2.enemies.duplicate():
@@ -700,7 +799,7 @@ func _raider_checks() -> void:
 		for i in int(20.0 / DT):
 			w2._physics_process(DT)
 		ok(s.target() == r2 or s.state == Enemy.S.DEAD, "파수병이 레이더를 상대")
-		ok(r2.hp < float(r2.d.hp) or r2.state == Enemy.S.DEAD, "파수병 탄이 레이더에게 맞음")
+		ok(r2.hp < float(r2.d.hp) or r2.state == Enemy.S.DEAD, "파수병 탄이 레이더에게 맞음 s=%s hp=%.0f/%s st=%s d=%.1f" % [s.state, r2.hp, r2.d.hp, r2.state, s.pos.distance_to(r2.pos)])
 		ok(s.hp < float(s.d.hp) or s.state == Enemy.S.DEAD, "레이더 탄이 파수병에게 맞음")
 	# 레이더는 상자를 열고, 시간이 되면 탈출구로 간다.
 	var w3 := fresh("raid")
@@ -1223,3 +1322,45 @@ func _shots(dir: String) -> void:
 	await _wait(0.2)
 	await _snap(dir, "11_pause")
 	w.hud._pause(false)
+	# 인벤토리: 상자에서 나온 꾸러미, 총 비교, 가방 창
+	for e in w.enemies.duplicate():
+		e._die(true)
+	w.raider_queue.clear()
+	w.player.god = true
+	w.player.bag = {"scrap": 14, "chip": 5, "core": 1, "fuse": 0}
+	w.player.parts = {"sentry": 1}
+	w.player.meds = {"medkit": 2, "bandage": 3}
+	w.player.refresh_quick()
+	for q in w.piles.duplicate():
+		q.items.clear()
+		w._tidy(q)
+	w.texts.clear()
+	w.drop_pile(w.player.pos + Vector2(0.6, 0.3), [{"t": "gun", "item": {"id": "swarm", "g": 3, "tr": ["mag", "grip"]}},
+		{"t": "med", "k": "iv", "n": 1}, {"t": "mat", "k": "scrap", "n": 8}, {"t": "part", "k": "tick", "n": 2},
+		{"t": "gun", "item": {"id": "longpole", "g": 1, "tr": ["quick"]}}])
+	await _wait(0.4)
+	await _snap(dir, "13_pile")
+	w.hud.bagp.sel = 0
+	await _wait(0.3)
+	await _snap(dir, "13_pile_gun")
+	w.swap_from(w.piles[-1], 0)
+	w.player.spare = [{"id": "awl", "g": 2, "tr": ["barrel"]}]
+	w.player.pos += Vector2(6, 0)
+	w.cam_at = w.player.pos
+	w.hud.bagp.toggle_bag()
+	await _wait(0.4)
+	await _snap(dir, "14_bag")
+	# 거점: 창고에 쌓인 등급 총과 챙길 회복약
+	Game.save.arms = [{"id": "swarm", "g": 3, "tr": ["mag", "grip"], "u": 1}, {"id": "awl", "g": 2, "tr": ["barrel"], "u": 2},
+		{"id": "longpole", "g": 1, "tr": ["quick"], "u": 3}, {"id": "hammer", "g": 1, "tr": ["light"], "u": 4}]
+	Game.save.uid = 5
+	Game.save.meds = {"bandage": 4, "iv": 1, "stim": 2}
+	Game.save.take = {"bandage": 2}
+	Game.save.loadout = [1, "sparrow"]
+	main.home({})
+	await _wait(1.0)
+	await _snap(dir, "15_home_arms")
+	Game.save.arms = []
+	Game.save.meds = {}
+	Game.save.take = {}
+	Game.save.loadout = ["longpole", "sparrow"]

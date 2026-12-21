@@ -9,8 +9,21 @@ var hp := 100.0
 var hp_max := 100.0
 var guns: Array[Gun] = []
 var cur := 0
-var medkits := 2
+const MED_ORDER := ["bandage", "medkit", "iv", "stim"]
+## 회복약 개수. 기본 지급 구급낭과 거점에서 챙긴 것, 주운 것이 함께 들어간다.
+var meds := {}
+## 빠른 칸 두 개에 걸어 둔 회복약 종류.
+var quick := ["medkit", "bandage"]
+## 이번 판에 기본으로 받은 구급낭 수. 이만큼은 탈출해도 창고에 쌓이지 않는다.
+var issued := 0
 var heal_t := 0.0
+var heal_total := 1.5
+var heal_kind := ""
+var boost_t := 0.0
+## 기계 부품. 탈출하면 거점 꾸미기 재료가 된다.
+var parts := {}
+## 가방에 넣어 둔 예비 총(실물 정보).
+var spare: Array = []
 var dash_t := 0.0
 var dash_cd := 0.0
 var dash_dir := Vector2.ZERO
@@ -28,7 +41,7 @@ var aim_part := ""
 var shots := 0
 var aim_hold := 0.0
 ## 입력은 HUD(터치, 마우스)나 테스트 봇이 매 프레임 채운다.
-var cmd := {"move": Vector2.ZERO, "aim": Vector2.ZERO, "cursor": null, "fire": false, "dash": false, "reload": false, "swap": false, "heal": false}
+var cmd := {"move": Vector2.ZERO, "aim": Vector2.ZERO, "cursor": null, "fire": false, "dash": false, "reload": false, "swap": false, "heal": false, "heal2": false}
 
 var body: Node3D
 var gun_mesh: Node3D
@@ -40,9 +53,11 @@ var laser: MeshInstance3D
 func _ready() -> void:
 	hp_max = Game.max_hp()
 	hp = hp_max
-	medkits = Game.medkits()
-	for id in Game.save.loadout:
-		guns.append(Gun.new(id))
+	issued = Game.medkits()
+	meds = {"medkit": issued}
+	for i in 2:
+		var it := Game.loadout_item(i)
+		guns.append(Gun.new(it.id, it))
 	body = Node3D.new()
 	add_child(body)
 	var art := Art.model("player/scavenger")
@@ -86,24 +101,186 @@ func _show_gun() -> void:
 	body.add_child(gun_mesh)
 
 
-func set_gun(i: int, id := "") -> void:
+func set_gun(i: int, id := "", it := {}) -> void:
 	if id != "":
-		guns[i] = Gun.new(id)
+		guns[i] = Gun.new(id, it)
 	cur = i
 	gun().charge = 0.0
 	_show_gun()
 
 
+# ---------- 가방 ----------
+
+## 들고 있는 것의 무게. 손에 든 두 자루는 빼고, 가방 속 예비 총은 넣는다.
 func bag_weight() -> float:
 	var t := 0.0
 	for k in bag:
 		t += bag[k] * float(Game.rules.loot[k].w)
+	for k in meds:
+		t += int(meds[k]) * float(Game.rules.meds[k].w)
+	for k in parts:
+		t += int(parts[k]) * float(Game.rules.parts[k].w)
+	for it in spare:
+		t += Inv.gun_weight(it)
 	return t
 
 
+func ratio() -> float:
+	return bag_weight() / Game.bag()
+
+
+## 무게 단계: 0 가벼움, 1 보통, 2 무거움, 3 과적.
+func tier() -> int:
+	var r := ratio()
+	var ts: Array = Game.rules.inventory.tiers
+	for i in ts.size():
+		if r <= float(ts[i].to) + 0.0001:
+			return i
+	return ts.size() - 1
+
+
+func tier_d() -> Dictionary:
+	return Game.rules.inventory.tiers[tier()]
+
+
 func weight_factor() -> float:
-	var r := bag_weight() / Game.bag()
-	return 1.0 if r <= 0.7 else lerpf(1.0, 0.72, clampf((r - 0.7) / 0.5, 0.0, 1.0))
+	return float(tier_d().speed)
+
+
+func slots_max() -> int:
+	return int(Game.rules.inventory.slots) + int(Game.save.store)
+
+
+func _count(t: String) -> Dictionary:
+	return bag if t == "mat" else (meds if t == "med" else parts)
+
+
+func slots_used() -> int:
+	var n := spare.size()
+	for t in ["mat", "med", "part"]:
+		var d := _count(t)
+		for k in d:
+			if int(d[k]) > 0:
+				n += ceili(float(d[k]) / Inv.stack_of(t, k))
+	return n
+
+
+## (t, k)를 몇 개까지 더 넣을 수 있는가. limit은 가방 용량에 대한 무게 비율이다.
+func room(t: String, k: String, want: int, limit: float) -> int:
+	var d := _count(t)
+	var have := int(d.get(k, 0))
+	var s := Inv.stack_of(t, k)
+	var w := float(Inv.info(t, k).w)
+	var used := slots_used() - ceili(float(have) / s)
+	var left := Game.bag() * limit - bag_weight()
+	var n := 0
+	while n < want:
+		if used + ceili(float(have + n + 1) / s) > slots_max() or w * (n + 1) > left + 0.0001:
+			break
+		n += 1
+	return n
+
+
+## 바닥이나 상자의 항목을 넣는다. 넣은 개수를 돌려주고, 항목에서는 그만큼 뺀다.
+func stow(e: Dictionary, limit: float) -> int:
+	if e.t == "gun":
+		if slots_used() + 1 > slots_max() or bag_weight() + Inv.gun_weight(e.item) > Game.bag() * limit + 0.0001:
+			return 0
+		spare.append(e.item)
+		return 1
+	var n := room(e.t, e.k, int(e.n), limit)
+	if n > 0:
+		var d := _count(e.t)
+		d[e.k] = int(d.get(e.k, 0)) + n
+		e.n = int(e.n) - n
+		if e.t == "med":
+			refresh_quick()
+	return n
+
+
+## 가방에서 꺼내 바닥에 내려놓을 항목을 만든다.
+func remove(t: String, k: String, n: int) -> Dictionary:
+	var d := _count(t)
+	n = mini(n, int(d.get(k, 0)))
+	if n <= 0:
+		return {}
+	d[k] = int(d[k]) - n
+	if t == "med":
+		refresh_quick()
+	return {"t": t, "k": k, "n": n}
+
+
+## 가방의 예비 총을 손에 든 총과 바꾼다.
+func equip_spare(j: int) -> void:
+	var it: Dictionary = spare[j]
+	spare[j] = gun().item
+	set_gun(cur, it.id, it)
+
+
+## 바닥의 총을 손에 든다. 들고 있던 총을 돌려준다.
+func swap_in(it: Dictionary) -> Dictionary:
+	var old := gun().item
+	set_gun(cur, it.id, it)
+	Sfx.play("loaded")
+	return old
+
+
+func med_total() -> int:
+	var n := 0
+	for k in meds:
+		n += int(meds[k])
+	return n
+
+
+func quick_kind(i: int) -> String:
+	var k: String = quick[i]
+	return k if int(meds.get(k, 0)) > 0 else ""
+
+
+## 빈 빠른 칸에는 남은 회복약을 알아서 건다.
+func refresh_quick() -> void:
+	for i in 2:
+		if int(meds.get(quick[i], 0)) > 0:
+			continue
+		for k in MED_ORDER:
+			if int(meds.get(k, 0)) > 0 and not quick.has(k):
+				quick[i] = k
+				break
+
+
+func set_quick(i: int, k: String) -> void:
+	if quick[1 - i] == k:
+		quick[1 - i] = quick[i]
+	quick[i] = k
+
+
+func _start_heal(i: int, g: Gun) -> void:
+	var k := quick_kind(i)
+	if k == "" or heal_t > 0.0:
+		return
+	var m: Dictionary = Game.rules.meds[k]
+	if float(m.heal) > 0.0 and hp >= hp_max:
+		return
+	heal_kind = k
+	heal_total = float(m.time)
+	heal_t = heal_total
+	g.reload_t = 0.0
+	Sfx.play("shell")
+
+
+func _end_heal() -> void:
+	var m: Dictionary = Game.rules.meds[heal_kind]
+	meds[heal_kind] = int(meds[heal_kind]) - 1
+	if float(m.heal) > 0.0:
+		var v: float = float(m.heal) + float(Housing.bonus(Game.save.layout).heal)
+		hp = minf(hp_max, hp + v)
+		world.text(pos, "+%d" % v, Color("7be08a"))
+	if m.has("boost"):
+		boost_t = float(m.boost_time)
+		world.text(pos, "%s" % m.name, Color("7be08a"))
+	Sfx.play("heal")
+	heal_kind = ""
+	refresh_quick()
 
 
 func tick(dt: float) -> void:
@@ -121,10 +298,11 @@ func tick(dt: float) -> void:
 		Sfx.play("loaded")
 	if cmd.reload and g.start_reload():
 		heal_t = 0.0
-	if cmd.heal and medkits > 0 and heal_t <= 0.0 and hp < hp_max:
-		heal_t = R.heal_time
-		g.reload_t = 0.0
-		Sfx.play("shell")
+	if cmd.heal:
+		_start_heal(0, g)
+	elif cmd.heal2:
+		_start_heal(1, g)
+	boost_t = maxf(0.0, boost_t - dt)
 	var mv: Vector2 = cmd.move.limit_length(1.0)
 	if cmd.dash and dash_cd <= 0.0:
 		# 구르기. 움직이던 방향으로, 서 있으면 조준 반대쪽으로 정해진 거리를 구른다.
@@ -137,6 +315,7 @@ func tick(dt: float) -> void:
 	cmd.swap = false
 	cmd.reload = false
 	cmd.heal = false
+	cmd.heal2 = false
 	cmd.dash = false
 
 	# 조준. 스틱 방향을 총기별 보정각 안의 적에게 붙인다.
@@ -163,8 +342,9 @@ func tick(dt: float) -> void:
 		aim = aim.slerp(mv.normalized(), minf(1.0, dt * 12.0)).normalized()
 
 	# 이동
-	running = mv.length() > 0.9 and not cmd.fire and heal_t <= 0.0
-	var sp: float = R.speed * float(g.d.move) * weight_factor()
+	var T := tier_d()
+	running = mv.length() > 0.9 and not cmd.fire and heal_t <= 0.0 and not T.get("no_run", false)
+	var sp: float = R.speed * float(g.d.move) * float(T.speed) * (1.0 + float(Game.rules.meds.stim.boost) if boost_t > 0.0 else 1.0)
 	if cmd.fire:
 		sp *= float(g.d.fire_move)
 	elif running:
@@ -174,7 +354,7 @@ func tick(dt: float) -> void:
 	if dash_t > 0.0:
 		# 처음에 빠르고 끝에서 느려진다. 평균 속도 x 시간 = roll_dist
 		var p := 1.0 - dash_t / dash_total
-		vel = dash_dir * float(R.roll_dist) / dash_total * (1.5 - p)
+		vel = dash_dir * float(R.roll_dist) * float(T.roll) / dash_total * (1.5 - p)
 		dash_t = maxf(0.0, dash_t - dt)
 	else:
 		vel = vel.lerp(mv * sp, minf(1.0, dt * 14.0))
@@ -184,15 +364,12 @@ func tick(dt: float) -> void:
 		if step_t <= 0.0:
 			step_t = 2.1
 			Sfx.play("step", pos, -14.0 if running else -22.0)
-			world.noise(pos, R.noise_run if running else R.noise_walk, false)
+			world.noise(pos, float(R.noise_run if running else R.noise_walk) * float(T.noise), false)
 
 	if heal_t > 0.0:
 		heal_t -= dt
 		if heal_t <= 0.0:
-			medkits -= 1
-			hp = minf(hp_max, hp + Game.heal())
-			Sfx.play("heal")
-			world.text(pos, "+%d" % Game.heal(), Color("7be08a"))
+			_end_heal()
 
 	# 사격
 	var eff := fire_held

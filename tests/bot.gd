@@ -47,7 +47,7 @@ func tick(dt: float) -> void:
 		elif not c.dash:
 			c.move = mover.dir_to(pl.pos, foe.pos, 0.5, dt)
 		return
-	if pl.hp < pl.hp_max - 40.0 and pl.medkits > 0:
+	if pl.hp < pl.hp_max - 40.0 and pl.med_total() > 0:
 		c.heal = true
 		return
 	var g := pl.gun()
@@ -109,7 +109,7 @@ func _fight(e: Enemy, c: Dictionary) -> void:
 	var to := pl.pos.direction_to(e.pos)
 	if not g.uses_heat() and g.ammo == 0 and (g.reload_t > 0.8 or g.mags == 0):
 		c.swap = true
-	if pl.hp < 35.0 and pl.medkits > 0 and d > 7.0:
+	if pl.hp < 35.0 and pl.med_total() > 0 and d > 7.0:
 		c.heal = true
 	var ideal: float = clampf(float(g.d.range) * 0.5, 4.5, 9.0)
 	var mv := to.orthogonal() * side * 0.8
@@ -144,7 +144,7 @@ func _travel(c: Dictionary, dt: float) -> void:
 	for q in w.crates:
 		if q.open:
 			opened += 1
-	if opened >= want_crates or w.time_left < 110.0 or (pl.hp < 45.0 and pl.medkits == 0) or pl.bag_weight() > Game.bag():
+	if opened >= want_crates or w.time_left < 110.0 or (pl.hp < 45.0 and pl.med_total() == 0) or pl.ratio() >= 0.999:
 		leaving = true
 	var goal := Vector2.INF
 	if leaving:

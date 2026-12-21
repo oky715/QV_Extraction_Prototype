@@ -4,6 +4,8 @@ extends RefCounted
 
 var id: String
 var d: Dictionary
+## 이 총의 실물 정보(등급, 특성). 기본 지급품이면 "free"가 붙는다.
+var item: Dictionary
 var ammo := 0
 var mags := 0
 var cool := 0.0
@@ -16,9 +18,10 @@ var overheated := false
 var mute := false
 
 
-func _init(gun_id: String) -> void:
+func _init(gun_id: String, it := {}) -> void:
 	id = gun_id
-	d = Game.guns[gun_id]
+	item = it if not it.is_empty() else Inv.basic(gun_id)
+	d = Inv.stats(item)
 	ammo = int(d.mag)
 	mags = int(d.mags)
 	spread = d.spread_min

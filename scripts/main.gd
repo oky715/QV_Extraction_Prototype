@@ -81,6 +81,6 @@ func _done(r: Dictionary) -> void:
 		Game.save.escapes += 1
 		for k in ["scrap", "chip", "core"]:
 			Game.save[k] += int(r.bag[k])
-		r["parts"] = Game.bring_parts(r.kills)
+		Game.bring_home(r)
 	Game.store()
 	home(r)

@@ -11,7 +11,8 @@ var rules: Dictionary
 var house: Dictionary
 var font: Font
 var bold: Font
-var save := {"scrap": 10, "chip": 0, "core": 0, "bench": 0, "armory": 0, "garden": 0, "store": 0, "loadout": ["longpole", "sparrow"], "raids": 0, "escapes": 0, "layout": [], "stash": {}, "parts": {}, "season": 0, "house_v": 2}
+var save := {"scrap": 10, "chip": 0, "core": 0, "bench": 0, "armory": 0, "garden": 0, "store": 0, "loadout": ["longpole", "sparrow"], "raids": 0, "escapes": 0, "layout": [], "stash": {}, "parts": {}, "season": 0, "house_v": 2,
+	"arms": [], "meds": {}, "take": {}, "uid": 1}
 var persist := true
 
 
@@ -34,9 +35,7 @@ func _ready() -> void:
 					if q is Dictionary and q.has("x"):
 						q.x = int(q.x) + 2
 						q.y = int(q.y) + 2
-	for i in 2:
-		if not unlocked(save.loadout[i]):
-			save.loadout[i] = ["longpole", "sparrow"][i]
+	_fix_loadout()
 	save.layout = Housing.repair(save.layout)
 
 
@@ -62,6 +61,59 @@ func store() -> void:
 		var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 		if f:
 			f.store_string(JSON.stringify(save))
+
+
+## 장착 칸은 종류 이름(기본 지급품)이나 창고 총의 번호를 가리킨다.
+## 가리키던 총이 없어졌거나 해금되지 않았으면 기본 총으로 되돌린다.
+func _fix_loadout() -> void:
+	for i in 2:
+		var x = save.loadout[i]
+		if x is String:
+			if not unlocked(x):
+				save.loadout[i] = ["longpole", "sparrow"][i]
+		elif find_arm(int(x)).is_empty() or (i == 1 and not (save.loadout[0] is String) and int(save.loadout[0]) == int(x)):
+			save.loadout[i] = ["longpole", "sparrow"][i]
+
+
+func find_arm(u: int) -> Dictionary:
+	for a in save.arms:
+		if int(a.get("u", -1)) == u:
+			return a
+	return {}
+
+
+func loadout_item(i: int) -> Dictionary:
+	var x = save.loadout[i]
+	if x is String:
+		return Inv.basic(x)
+	var a := find_arm(int(x))
+	return a if not a.is_empty() else Inv.basic(["longpole", "sparrow"][i])
+
+
+## 레이드에서 가져온 총을 창고에 넣고 번호를 붙인다.
+func add_arm(item: Dictionary) -> int:
+	var a := item.duplicate(true)
+	a.erase("free")
+	a.u = int(save.uid)
+	save.uid = int(save.uid) + 1
+	save.arms.append(a)
+	return int(a.u)
+
+
+## 출격하면 장착한 창고 총과 챙긴 회복약을 꺼낸다. 살아 나오지 못하면 함께 잃는다.
+func carry_out() -> Dictionary:
+	var out := {"guns": [], "meds": {}}
+	for i in 2:
+		var it := loadout_item(i)
+		out.guns.append(it)
+		if not it.get("free", false):
+			save.arms.erase(it)
+	for k in save.take:
+		var n := mini(int(save.take[k]), int(save.meds.get(k, 0)))
+		if n > 0:
+			out.meds[k] = n
+			save.meds[k] = int(save.meds[k]) - n
+	return out
 
 
 func unlocked(gun: String) -> bool:
@@ -111,6 +163,30 @@ func build(fac: String) -> bool:
 	save[fac] = int(save[fac]) + 1
 	store()
 	return true
+
+
+## 탈출하면 가방의 부품, 회복약, 총을 창고에 넣는다. 손에 든 두 자루는 다음 출격에도 장착한다.
+## 기본으로 받은 구급낭은 창고에 쌓이지 않는다(남은 것 중 그만큼은 반납).
+func bring_home(r: Dictionary) -> void:
+	for k in r.parts:
+		if int(r.parts[k]) > 0:
+			save.parts[k] = int(save.parts.get(k, 0)) + int(r.parts[k])
+	var m: Dictionary = r.meds.duplicate()
+	m.medkit = maxi(0, int(m.get("medkit", 0)) - int(r.issued))
+	r.meds = m
+	for k in m:
+		if int(m[k]) > 0:
+			save.meds[k] = int(save.meds.get(k, 0)) + int(m[k])
+	var held: Array = r.loadout
+	for it in r.arms:
+		var u := add_arm(it)
+		for i in held.size():
+			if is_same(held[i], it):
+				save.loadout[i] = u
+	for i in held.size():
+		if held[i].get("free", false):
+			save.loadout[i] = held[i].id
+	_fix_loadout()
 
 
 ## 탈출하면 해체한 기계의 부품을 거점으로 가져온다. 하우징 재료가 된다.

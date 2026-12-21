@@ -29,7 +29,12 @@ var info: VBoxContainer
 var res: HBoxContainer
 var slot := 0
 var slots: HBoxContainer
-var show_id := ""
+## 오른쪽 정보 칸에 보여 줄 총(실물 정보).
+var show := {}
+var meds_row: HFlowContainer
+var page := 0
+## 쪽이 여럿이면 다섯 칸에 총을 두고 마지막 칸을 쪽 넘기기로 쓴다.
+const PER_PAGE := 5
 var side: PanelContainer
 var deco_btn: Button
 var deco_sum: Label
@@ -51,7 +56,7 @@ var ghost_key := ""
 
 func _ready() -> void:
 	cam_now = view("home")
-	show_id = Game.save.loadout[0]
+	show = Game.loadout_item(0)
 	_build_scene()
 	_build_ui()
 	refresh()
@@ -547,18 +552,25 @@ func _build_ui() -> void:
 	side.offset_left = -SIDE
 	ui.add_child(side)
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 12)
+	v.add_theme_constant_override("separation", 8)
 	side.add_child(v)
 	slots = HBoxContainer.new()
 	slots.add_theme_constant_override("separation", 8)
 	v.add_child(slots)
+	# 창고의 총과 기본 지급 총. 한 쪽에 여섯 칸씩 넘겨 본다.
 	list = GridContainer.new()
 	list.columns = 3
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	list.add_theme_constant_override("h_separation", 8)
 	list.add_theme_constant_override("v_separation", 8)
 	v.add_child(list)
+	meds_row = HFlowContainer.new()
+	meds_row.add_theme_constant_override("h_separation", 8)
+	meds_row.add_theme_constant_override("v_separation", 6)
+	v.add_child(meds_row)
+	# 총 정보는 길어질 수 있어 위아래로 민다. 오른쪽 칸이 화면 밖으로 넘치지 않게 한다.
 	info = VBoxContainer.new()
-	info.add_theme_constant_override("separation", 7)
+	info.add_theme_constant_override("separation", 5)
 	info.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	v.add_child(info)
 	var row := HBoxContainer.new()
@@ -692,25 +704,77 @@ func refresh() -> void:
 		cards.add_child(_card(k))
 	_clear(slots)
 	for i in 2:
-		var b := _tile(["주무기", "보조 무기"][i], Game.guns[s.loadout[i]].name, 20, Ui.IVORY if i == slot else Ui.SLATE, Color(Game.guns[s.loadout[i]].color), 60)
+		var it := Game.loadout_item(i)
+		var b := _tile("%s · %s" % [["주무기", "보조 무기"][i], Inv.grade(it).name], Game.guns[it.id].name, 20, Ui.IVORY if i == slot else Ui.SLATE, Inv.grade_color(it), 60)
 		b.pressed.connect(_pick_slot.bind(i))
 		slots.add_child(b)
 	_clear(list)
+	# 창고의 총(등급 높은 것부터), 작업대로 해금한 기본 지급 총, 아직 잠긴 종류 순서.
+	var arms: Array = s.arms.duplicate()
+	arms.sort_custom(func(a, b): return int(a.g) > int(b.g) or (int(a.g) == int(b.g) and Game.GUN_ORDER.find(a.id) < Game.GUN_ORDER.find(b.id)))
+	var refs := []
+	for a in arms:
+		refs.append(int(a.u))
 	for id in Game.GUN_ORDER:
-		var other: bool = s.loadout[1 - slot] == id
-		var ok: bool = Game.unlocked(id) and not other
-		# 고를 수 있는 총은 역할을, 고를 수 없는 총은 이유를 적는다.
-		var why: String = Game.guns[id].role
-		if s.loadout[slot] == id:
+		refs.append(id)
+	var per := PER_PAGE if refs.size() > PER_PAGE + 1 else refs.size()
+	var pages := ceili(refs.size() / float(per))
+	page = page % pages
+	for ref in refs.slice(page * per, (page + 1) * per):
+		var it: Dictionary = Inv.basic(ref) if ref is String else Game.find_arm(ref)
+		var other := _same(s.loadout[1 - slot], ref)
+		var open := not (ref is String) or Game.unlocked(ref)
+		var ok := open and not other
+		var why: String = "기본 지급" if ref is String else "%s · 창고" % Inv.grade(it).name
+		if _same(s.loadout[slot], ref):
 			why = "장착 중"
 		elif other:
 			why = ["보조로 장착", "주무기로 장착"][slot]
-		elif not ok:
-			why = "작업대 %d단계" % int(Game.guns[id].tier)
-		var b := _tile(why, Game.guns[id].name, 17, Ui.IVORY if id == show_id else (Ui.SLATE if ok else Color(Ui.SLATE, 0.4)), Color(Game.guns[id].color) if Game.unlocked(id) else Color(Ui.STONE, 0.4), 52)
-		b.pressed.connect(_pick_gun.bind(id, ok))
+		elif not open:
+			why = "작업대 %d단계" % int(Game.guns[ref].tier)
+		var shown := _same(show.get("u", show.id) if not show.get("free", false) else show.id, ref) if not show.is_empty() else false
+		var b := _tile(why, Game.guns[it.id].name, 17, Ui.IVORY if shown else (Ui.SLATE if ok else Color(Ui.SLATE, 0.4)), Inv.grade_color(it) if open else Color(Ui.STONE, 0.4), 46)
+		b.pressed.connect(_pick_gun.bind(ref, ok))
 		list.add_child(b)
+	if pages > 1:
+		var nb := _tile("창고 총 %d" % arms.size(), "다음 쪽 %d/%d" % [page + 1, pages], 16, Ui.SLATE, Ui.STONE, 46)
+		nb.pressed.connect(func():
+			page += 1
+			refresh.call_deferred())
+		list.add_child(nb)
+	_meds()
 	_info()
+
+
+static func _same(a, b) -> bool:
+	if a is String or b is String:
+		return a is String and b is String and a == b
+	return int(a) == int(b)
+
+
+## 출격 때 챙길 회복약. 누를 때마다 하나씩 늘고, 가진 수를 넘으면 0으로 돌아간다.
+func _meds() -> void:
+	_clear(meds_row)
+	var s: Dictionary = Game.save
+	meds_row.add_child(Ui.label("회복약 · 기본 %d" % Game.medkits(), 14, Ui.STONE))
+	for k in Player.MED_ORDER:
+		var have := int(s.meds.get(k, 0))
+		if have <= 0:
+			continue
+		var n := mini(int(s.take.get(k, 0)), have)
+		var b := Ui.button("%s %d/%d" % [Game.rules.meds[k].name, n, have], Ui.SLATE, 14)
+		Ui.paint(b, Ui.IVORY if n > 0 else Ui.SLATE, Color("7be08a"))
+		b.custom_minimum_size = Vector2(84, 30)
+		b.pressed.connect(_take_med.bind(k))
+		meds_row.add_child(b)
+
+
+func _take_med(k: String) -> void:
+	var have := int(Game.save.meds.get(k, 0))
+	var n := int(Game.save.take.get(k, 0)) + 1
+	Game.save.take[k] = 0 if n > have else n
+	Game.store()
+	refresh.call_deferred()
 
 
 # ---------- 꾸미기 ----------
@@ -969,14 +1033,14 @@ func _hover(screen: Vector2) -> void:
 
 func _pick_slot(i: int) -> void:
 	slot = i
-	show_id = Game.save.loadout[i]
+	show = Game.loadout_item(i)
 	refresh.call_deferred()
 
 
-func _pick_gun(id: String, ok: bool) -> void:
-	show_id = id
+func _pick_gun(ref, ok: bool) -> void:
+	show = Inv.basic(ref) if ref is String else Game.find_arm(ref)
 	if ok:
-		Game.save.loadout[slot] = id
+		Game.save.loadout[slot] = ref
 		Game.store()
 	refresh.call_deferred()
 
@@ -1047,14 +1111,16 @@ func _card(k: String) -> PanelContainer:
 
 func _info() -> void:
 	_clear(info)
-	var d: Dictionary = Game.guns[show_id]
+	if show.is_empty():
+		show = Game.loadout_item(0)
+	var d: Dictionary = Inv.stats(show)
 	var head := HBoxContainer.new()
 	info.add_child(head)
 	head.add_theme_constant_override("separation", 10)
-	head.add_child(Ui.label(d.name, 26, Ui.IVORY, true))
-	# 역할 옆에 PvPvE 분류(대인, 범용, 대기계)를 함께 적는다.
-	head.add_child(Ui.label("%s · %s" % [d.role, d.get("class", "")], 18, Color(d.color).lightened(0.15)))
-	var pic := Art.tex("ui/gun_" + show_id)
+	head.add_child(Ui.label(d.name, 26, Inv.grade_color(show) if int(show.g) > 0 else Ui.IVORY, true))
+	# 등급, 역할, PvPvE 분류(대인, 범용, 대기계)를 함께 적는다.
+	head.add_child(Ui.label("%s · %s · %s" % [Inv.grade(show).name, d.role, d.get("class", "")], 18, Color(d.color).lightened(0.15)))
+	var pic := Art.tex("ui/gun_" + show.id)
 	if pic:
 		var frame := PanelContainer.new()
 		frame.add_theme_stylebox_override("panel", Ui.panel(Color(Ui.SLATE, 0.55), 14, 6))
@@ -1063,13 +1129,22 @@ func _info() -> void:
 		q.modulate = Ui.IVORY
 		q.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		q.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		q.custom_minimum_size.y = 84
+		q.custom_minimum_size.y = 42
 		frame.add_child(q)
 		info.add_child(frame)
 	var desc := Ui.label(d.desc, 16)
 	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	desc.custom_minimum_size.x = 380
 	info.add_child(desc)
+	# 등급이 붙은 총은 피해 배율과 특성을 보여 준다. 기본 지급품은 죽어도 잃지 않는다.
+	var g := Inv.grade(show)
+	var line := "피해 ×%.2f · 무게 %.1f" % [float(g.dmg), float(d.w)]
+	line += " · 기본 지급, 잃지 않음" if show.get("free", false) else " · 들고 나가 죽으면 잃음"
+	info.add_child(Ui.label(line, 14, Ui.STONE))
+	# 특성은 이름만 한 줄로. 자세한 효과는 레이드 중 꾸러미 창에서 본다.
+	var trs: Array = show.get("tr", []).map(func(t): return String(Game.rules.traits[t].name))
+	if not trs.is_empty():
+		info.add_child(Ui.label("특성 · " + ", ".join(trs), 15, Inv.grade_color(show)))
 	var per_sec: float = int(d.pellets) * float(d.rps)
 	for b in [["화력", float(d.dmg) * per_sec / 120.0, "power"], ["장갑 파괴", float(d.plate) * per_sec / 120.0, "plate"], ["약점 배율", (float(d.core) - 1.0) / 1.6, "core"], ["사거리", float(d.range) / 30.0, "range"], ["기동", (float(d.move) - 0.6) / 0.4, "move"], ["소음", float(d.noise) / 34.0, "noise"]]:
 		var h := HBoxContainer.new()
@@ -1117,6 +1192,30 @@ func _show_result() -> void:
 	for k in ["scrap", "chip", "core"]:
 		got.add_child(Ui.amount(k, int(b[k]), Ui.IVORY if ok else Color(Ui.IVORY, 0.6), 22))
 	v.add_child(got)
+	# 총, 회복약, 부품. 탈출하면 창고로, 죽으면 함께 잃는다.
+	var arms: Array = result.get("arms", [])
+	if not arms.is_empty():
+		var gr := HFlowContainer.new()
+		gr.custom_minimum_size.x = 400
+		gr.add_theme_constant_override("h_separation", 14)
+		gr.add_child(Ui.label("가져온 총" if ok else "잃은 총", 17, Ui.STONE))
+		for it in arms:
+			gr.add_child(Ui.label(Inv.gun_name(it), 18, Inv.grade_color(it) if ok else Color(Inv.grade_color(it), 0.6), true))
+		v.add_child(gr)
+	var mm: Dictionary = result.get("meds", {})
+	var ml := []
+	for k in Player.MED_ORDER:
+		if int(mm.get(k, 0)) > 0:
+			ml.append("%s %d" % [Game.rules.meds[k].name, int(mm[k])])
+	var pp: Dictionary = result.get("parts", {})
+	var pl2 := []
+	for k in Game.FOE_ORDER:
+		if int(pp.get(k, 0)) > 0:
+			pl2.append("%s %d" % [Game.foes[k].name, int(pp[k])])
+	if not ml.is_empty() and ok:
+		v.add_child(Ui.label("회복약 · " + ", ".join(ml), 16, Ui.GREEN))
+	if not pl2.is_empty():
+		v.add_child(Ui.label(("가져온 부품 · " if ok else "잃은 부품 · ") + ", ".join(pl2), 16, Ui.TEAL if ok else Ui.STONE))
 	var down := HFlowContainer.new()
 	down.custom_minimum_size.x = 400
 	down.add_theme_constant_override("h_separation", 16)
@@ -1124,8 +1223,7 @@ func _show_result() -> void:
 		if result.kills.has(id):
 			down.add_child(Ui.tagged("foe_" + id, "%s %d" % [Game.foes[id].name, result.kills[id]], 16, Ui.IVORY, 32))
 	if down.get_child_count() > 0:
-		# 탈출하면 해체한 기계의 부품이 꾸미기 재료로 남는다. 죽으면 같이 잃는다.
-		v.add_child(Ui.label("해체한 기계 · 부품을 거점으로 가져왔다" if ok else "해체한 기계 · 부품도 잃었다", 16, Ui.TEAL if ok else Ui.STONE))
+		v.add_child(Ui.label("해체한 기계", 16, Ui.STONE))
 		v.add_child(down)
 	else:
 		down.free()

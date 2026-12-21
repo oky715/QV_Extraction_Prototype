@@ -36,6 +36,7 @@ var pause: PanelContainer
 var demo := false
 var plates := {}
 var boss_on := false
+var bagp: BagPanel
 
 
 func _ready() -> void:
@@ -56,6 +57,10 @@ func _ready() -> void:
 			var k := world.grid.at(Vector2i(x, y))
 			img.set_pixel(x, y, Color("8fa09a") if k == Grid.WALL else (Color("57655f") if k == Grid.LOW else Color("232d30")))
 	map_tex = ImageTexture.create_from_image(img)
+	if world.mode == "raid":
+		bagp = BagPanel.new()
+		bagp.world = world
+		add_child(bagp)
 	_build_pause()
 
 
@@ -66,7 +71,7 @@ func _build_pause() -> void:
 	v.add_theme_constant_override("separation", 12)
 	pause.add_child(v)
 	v.add_child(Ui.label("잠시 멈춤", 30, CREAM, true))
-	v.add_child(Ui.label("포기하면 가방 안의 물건을 모두 잃습니다.", 18, GREY))
+	v.add_child(Ui.label("포기하면 들고 온 총과 가방 안의 물건을 모두 잃습니다.", 18, GREY))
 	var a := Ui.button("계속하기", Ui.MUSTARD)
 	a.pressed.connect(func(): _pause(false))
 	v.add_child(a)
@@ -101,9 +106,11 @@ func left_home() -> Vector2:
 func buttons() -> Dictionary:
 	var c := stick_home()
 	var out := {}
-	for b in [["dash", 172, 46], ["reload", 209, 36], ["heal", 241, 36], ["swap", 275, 40]]:
+	for b in [["dash", 172, 46], ["reload", 205, 34], ["heal", 232, 32], ["heal2", 257, 32], ["swap", 284, 40]]:
 		out[b[0]] = [c + Vector2.RIGHT.rotated(deg_to_rad(b[1])) * 178.0, float(b[2])]
 	out["pause"] = [Vector2(size.x - 214, 38), 22.0]
+	if world.mode == "raid":
+		out["bag"] = [Vector2(size.x - 268, 38), 22.0]
 	return out
 
 
@@ -122,12 +129,21 @@ func _press(k: String) -> void:
 			_pause(true)
 		else:
 			quit.emit()
+	elif k == "bag":
+		if bagp:
+			bagp.toggle_bag()
+	elif k == "take":
+		if bagp:
+			bagp.take_all()
 	else:
 		taps[k] = true
 
 
 func _input(e: InputEvent) -> void:
 	if demo or get_tree().paused or world.over:
+		return
+	# 가방 창 위를 누르면 창의 단추만 눌리고 조준이나 발사는 하지 않는다.
+	if bagp and bagp.visible and (e is InputEventMouseButton or e is InputEventScreenTouch) and e.pressed and bagp.get_global_rect().has_point(e.position):
 		return
 	if e is InputEventScreenTouch:
 		touch = true
@@ -159,6 +175,9 @@ func _input(e: InputEvent) -> void:
 			KEY_R: _press("reload")
 			KEY_Q: _press("swap")
 			KEY_F: _press("heal")
+			KEY_G: _press("heal2")
+			KEY_TAB, KEY_I: _press("bag")
+			KEY_E: _press("take")
 			KEY_ESCAPE: _press("pause")
 
 
@@ -440,11 +459,15 @@ func _part_marks(pl: Player) -> void:
 ## 레이더 이름표: 이름과 든 총. 총의 분류(대인, 범용, 대기계)를 색으로 보여 붙을지 피할지 읽게 한다.
 func _rival_tag(e: Raider, p: Vector2) -> void:
 	var c: Color = CLASS_COL.get(e.cls(), CREAM)
-	var s := "%s · %s" % [e.callsign, e.gun.d.name]
-	var w := Game.font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + Game.font.get_string_size(e.cls(), HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 30.0
+	# 이름은 레이더 색, 총 이름은 등급 색. 떨어뜨릴 총이 무엇인지 미리 보인다.
+	var a := "%s · " % e.callsign
+	var gn := Inv.gun_name(e.gun.item) if int(e.gun.item.get("g", 0)) > 0 else String(e.gun.d.name)
+	var aw := Game.font.get_string_size(a, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+	var w := aw + Game.font.get_string_size(gn, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + Game.font.get_string_size(e.cls(), HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 30.0
 	var r := Rect2(p - Vector2(w / 2, 46), Vector2(w, 24))
 	_plate(r, Color.TRANSPARENT, 0.78, 7)
-	_text(r.position + Vector2(10, 17), s, 14, RIVAL, HORIZONTAL_ALIGNMENT_LEFT, -1, 0)
+	_text(r.position + Vector2(10, 17), a, 14, RIVAL, HORIZONTAL_ALIGNMENT_LEFT, -1, 0)
+	_text(r.position + Vector2(10 + aw, 17), gn, 14, Inv.grade_color(e.gun.item) if int(e.gun.item.get("g", 0)) > 0 else CREAM, HORIZONTAL_ALIGNMENT_LEFT, -1, 0)
 	var cw := Game.font.get_string_size(e.cls(), HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
 	_text(r.position + Vector2(w - 10 - cw, 17), e.cls(), 12, c, HORIZONTAL_ALIGNMENT_LEFT, -1, 0)
 
@@ -485,7 +508,7 @@ func _player_marks(pl: Player) -> void:
 	if g.reload_t > 0.0:
 		v = 1.0 - g.reload_t / float(g.d.reload)
 	elif pl.heal_t > 0.0:
-		v = 1.0 - pl.heal_t / float(Game.rules.player.heal_time)
+		v = 1.0 - pl.heal_t / pl.heal_total
 		rc = GREEN
 	elif g.charge > 0.0:
 		v = g.charge
@@ -506,11 +529,13 @@ func _status(pl: Player) -> void:
 	if not _pic("hud_hp", Vector2(104, 40), 22, GREY):
 		_text(Vector2(90, 46), "체력", 13, GREY, HORIZONTAL_ALIGNMENT_LEFT, -1, 0)
 	Gauge.paint(self, Rect2(122, 33, 200, 14), pl.hp / pl.hp_max, ceili(pl.hp_max / 25.0), RED if low else GREEN)
-	var r := pl.bag_weight() / Game.bag()
-	var bc := RED if r > 1.0 else (AMBER if r > 0.7 else CREAM)
-	if not _pic("hud_bag", Vector2(104, 65), 20, GREY if r <= 0.7 else bc):
+	var r := pl.ratio()
+	var tr := pl.tier()
+	var bc: Color = [CREAM, CREAM, AMBER, RED][tr]
+	if not _pic("hud_bag", Vector2(104, 65), 20, GREY if tr <= 1 else bc):
 		_text(Vector2(90, 70), "가방", 13, GREY, HORIZONTAL_ALIGNMENT_LEFT, -1, 0)
-	Gauge.paint(self, Rect2(122, 62, 200, 7), r, 10, bc)
+	Gauge.paint(self, Rect2(122, 62, 150, 7), r / float(Game.rules.inventory.max), 12, bc)
+	_text(Vector2(280, 70), pl.tier_d().name, 12, bc if tr >= 2 else GREY, HORIZONTAL_ALIGNMENT_LEFT, -1, 0)
 	var x := 32.0
 	for k in ["scrap", "chip", "core", "fuse"]:
 		if k == "fuse" and pl.bag.fuse <= 0:
@@ -524,8 +549,8 @@ func _status(pl: Player) -> void:
 			_text(Vector2(x, 95), Ui.RES[k], 14, GREY, HORIZONTAL_ALIGNMENT_LEFT, -1, 0)
 			_bold(Vector2(x + 31, 95), str(pl.bag[k]), 17, CREAM)
 			x += 70.0
-	if r > 0.7:
-		_text(Vector2(20, 128), "짐이 무거워 느려졌다", 15, AMBER)
+	if tr >= 2:
+		_text(Vector2(20, 128), "과적: 느리고 발소리가 크다. 달릴 수 없다" if tr == 3 else "무거움: 느려지고 구르기가 짧다", 15, bc)
 	var t := maxi(0, ceili(world.time_left))
 	var mid := size.x / 2
 	_plate(Rect2(mid - 84, 12, 168, 64), Color.TRANSPARENT, 0.82, 12)
@@ -561,19 +586,23 @@ func _controls(pl: Player) -> void:
 	draw_circle(ro + rv * STICK, 36, Color(gc, 0.8 if rv.length() > 0.1 else 0.4))
 
 	var bs := buttons()
-	var names := {"dash": "구르기", "reload": "장전", "heal": "치료", "swap": Game.guns[pl.guns[1 - pl.cur].id].name}
-	var keys := {"dash": "Space", "reload": "R", "heal": "F", "swap": "Q"}
+	var other := pl.guns[1 - pl.cur]
+	var q0 := pl.quick_kind(0)
+	var q1 := pl.quick_kind(1)
+	var names := {"dash": "구르기", "reload": "장전", "heal": Game.rules.meds[q0].name if q0 != "" else "치료", "heal2": Game.rules.meds[q1].name if q1 != "" else "치료",
+		"swap": Inv.gun_name(other.item) if int(other.item.get("g", 0)) > 0 else other.d.name}
+	var keys := {"dash": "Space", "reload": "R", "heal": "F", "heal2": "G", "swap": "Q"}
 	var pc_keys := not touch and not demo
 	for k in names:
 		var c: Vector2 = bs[k][0]
 		var r: float = bs[k][1]
-		var dim: bool = (k == "dash" and pl.dash_cd > 0) or (k == "heal" and pl.medkits <= 0) or (k == "reload" and g.uses_heat())
+		var dim: bool = (k == "dash" and pl.dash_cd > 0) or (k == "heal" and q0 == "") or (k == "heal2" and q1 == "") or (k == "reload" and g.uses_heat())
 		var ink := Color(CREAM, 0.4 if dim else 1.0)
 		draw_circle(c, r, Color(Ui.PLATE, 0.8))
 		draw_arc(c, r, 0, TAU, 48, AMBER if held_btn.get(k, 0.0) > 0.0 else Color(CREAM, 0.25 if dim else 0.65), 2.5, true)
 		if k == "dash" and pl.dash_cd > 0.0:
 			draw_arc(c, r, -PI / 2, -PI / 2 + TAU * (1.0 - pl.dash_cd / float(Game.rules.player.dash_cd)), 48, CREAM, 4, true)
-		var ic := Art.tex("ui/gun_" + pl.guns[1 - pl.cur].id if k == "swap" else "ui/btn_" + k)
+		var ic := Art.tex("ui/gun_" + other.id if k == "swap" else "ui/btn_" + ("heal" if k == "heal2" else k))
 		if ic:
 			var sz := Vector2(r * 1.7, r * 0.85) if k == "swap" else Vector2(r * 1.1, r * 1.1)
 			draw_texture_rect(ic, Rect2(c - sz / 2, sz), false, ink)
@@ -582,15 +611,25 @@ func _controls(pl: Player) -> void:
 			_ctext(c + Vector2(0, 6), names[k], 16, ink, 0)
 			if pc_keys:
 				_ctext(c + Vector2(0, r + 16), keys[k], 13, Color(CREAM, 0.7), 4)
-		if k == "heal":
-			# 남은 구급낭 수는 버튼 모서리에 따로 붙인다.
+		if k == "heal" or k == "heal2":
+			# 빠른 칸에 건 회복약의 남은 수는 버튼 모서리에 따로 붙인다.
+			var qk := q0 if k == "heal" else q1
+			var cnt := int(pl.meds.get(qk, 0)) if qk != "" else 0
 			var n := c + Vector2(r * 0.72, -r * 0.72)
-			draw_circle(n, 12, CREAM if pl.medkits > 0 else GREY)
-			_bold(n + Vector2(-12, 6), str(pl.medkits), 16, INK, HORIZONTAL_ALIGNMENT_CENTER, 24)
+			draw_circle(n, 12, CREAM if cnt > 0 else GREY)
+			_bold(n + Vector2(-12, 6), str(cnt), 16, INK, HORIZONTAL_ALIGNMENT_CENTER, 24)
 	var pc: Vector2 = bs.pause[0]
 	draw_circle(pc, 22, Color(Ui.PLATE, 0.8))
 	for s in [-1, 1]:
 		draw_rect(Rect2(pc + Vector2(s * 6 - 2.5, -8), Vector2(5, 16)), CREAM)
+	if bs.has("bag"):
+		var bc: Vector2 = bs.bag[0]
+		var open := bagp and bagp.bag_open
+		draw_circle(bc, 22, Color(Ui.IVORY if open else Ui.PLATE, 0.85))
+		if not _pic("hud_bag", bc, 24, INK if open else CREAM):
+			_ctext(bc + Vector2(0, 6), "가방", 13, INK if open else CREAM, 0)
+		if pc_keys:
+			_ctext(bc + Vector2(0, 40), "Tab", 12, Color(CREAM, 0.7), 4)
 
 	# 들고 있는 총. 아래 막대가 탄창이나 열을 보여 준다.
 	var box := Rect2(size.x / 2 - 150, size.y - 82, 300, 66)
@@ -600,8 +639,9 @@ func _controls(pl: Player) -> void:
 	if pic:
 		draw_texture_rect(pic, Rect2(box.position + Vector2(16, 7), Vector2(84, 42)), false, CREAM)
 		tx = 108.0
-	_bold(box.position + Vector2(tx, 27), g.d.name, 18, CREAM)
-	_text(box.position + Vector2(tx, 45), "%s · %s" % [g.d.get("class", ""), g.d.role], 13, GREY, HORIZONTAL_ALIGNMENT_LEFT, -1, 0)
+	var gr := Inv.grade(g.item)
+	_bold(box.position + Vector2(tx, 27), g.d.name, 18, Color(gr.color) if int(g.item.get("g", 0)) > 0 else CREAM)
+	_text(box.position + Vector2(tx, 45), "%s · %s · %s" % [gr.name, g.d.get("class", ""), g.d.role], 13, GREY, HORIZONTAL_ALIGNMENT_LEFT, -1, 0)
 	var am := str(g.ammo)
 	if g.uses_heat():
 		am = "과열" if g.overheated else "%d%%" % roundi(g.heat * 100)
@@ -627,6 +667,8 @@ func _draw_mini() -> void:
 	for q in world.crates:
 		if not q.open:
 			mini.draw_rect(Rect2(c + (q.p - pl.pos).rotated(World.CAM_YAW) * s - Vector2(2.5, 2.5), Vector2(5, 5)), RIVAL if q.get("bag", false) else (Color("b79cff") if q.fuse else (Color("ffc53d") if q.get("rich", false) else Color("d9a441"))))
+	for q in world.piles:
+		mini.draw_rect(Rect2(c + (q.p - pl.pos).rotated(World.CAM_YAW) * s - Vector2(3, 3), Vector2(6, 6)), RIVAL if q.bag else AMBER, false, 1.5)
 	for e in world.enemies:
 		if e.shown:
 			mini.draw_circle(c + (e.pos - pl.pos).rotated(World.CAM_YAW) * s, 4.0 if e is Raider else 3.5, RIVAL if e is Raider else RED)

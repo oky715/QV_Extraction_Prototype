@@ -41,8 +41,8 @@ var gun_mesh: Node3D
 var ring: MeshInstance3D
 
 
-func arm(id: String, n: String) -> void:
-	gun = Gun.new(id)
+func arm(id: String, n: String, it := {}) -> void:
+	gun = Gun.new(id, it)
 	gun.mute = true
 	gun.mags = 99
 	callsign = n
