@@ -1,0 +1,24 @@
+# Godot 캐시
+.godot/
+
+# 빌드 결과물 (실행 파일은 GitHub Releases에 올린다)
+build/
+
+# 내보내기 설정: 이 PC의 템플릿 경로가 들어 있고, Android 서명 비밀번호도 여기에 들어간다
+export_presets.cfg
+
+# 작업 기록과 백업
+_backup/
+_work/
+art_src/preview/
+art_src/last_report.md
+
+# 기획서 원본: 표지에 연락처가 있다. 공개할 때는 연락처를 뺀 PDF를 따로 올린다
+docs/*.pptx
+docs/*.pdf
+
+# Python, Office 임시 파일
+__pycache__/
+*.pyc
+~$*
+*.tmp

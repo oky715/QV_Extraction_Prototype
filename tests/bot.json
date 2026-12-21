@@ -1,0 +1,151 @@
+[
+ {
+  "alarm": 0.0,
+  "core": 0.10239651416122,
+  "hurt": {
+   "sentry": 11.0,
+   "sorter": 7.0,
+   "tick": 3.0
+  },
+  "n": 24,
+  "patient": false,
+  "scrap": 27.0434782608696,
+  "set": [
+   "longpole",
+   "sparrow"
+  ],
+  "shots_per_kill": 5.14027149321267,
+  "t": 51.6277777777438,
+  "win": 23
+ },
+ {
+  "alarm": 0.0,
+  "core": 0.338533541341654,
+  "hurt": {
+   "sentry": 12.0,
+   "sorter": 5.0,
+   "tick": 1.0
+  },
+  "n": 24,
+  "patient": true,
+  "scrap": 28.304347826087,
+  "set": [
+   "longpole",
+   "sparrow"
+  ],
+  "shots_per_kill": 3.8,
+  "t": 52.3493055555222,
+  "win": 23
+ },
+ {
+  "alarm": 0.0833333333333333,
+  "core": 0.193454545454545,
+  "hurt": {
+   "sentry": 19.0,
+   "sorter": 2.0,
+   "tick": 1.0
+  },
+  "n": 24,
+  "patient": false,
+  "scrap": 28.1739130434783,
+  "set": [
+   "swarm",
+   "longpole"
+  ],
+  "shots_per_kill": 7.69298245614035,
+  "t": 51.7805555555218,
+  "win": 23
+ },
+ {
+  "alarm": 0.125,
+  "core": 0.429517502365184,
+  "hurt": {
+   "sentry": 12.0,
+   "sorter": 5.0,
+   "tick": 1.0
+  },
+  "n": 24,
+  "patient": true,
+  "scrap": 27.8260869565217,
+  "set": [
+   "swarm",
+   "longpole"
+  ],
+  "shots_per_kill": 6.27234042553192,
+  "t": 52.6770833333003,
+  "win": 23
+ },
+ {
+  "alarm": 0.208333333333333,
+  "core": 0.458759783263095,
+  "hurt": {
+   "sentry": 23.0,
+   "sorter": 10.0,
+   "tick": 3.0
+  },
+  "n": 24,
+  "patient": false,
+  "scrap": 29.3478260869565,
+  "set": [
+   "hammer",
+   "swarm"
+  ],
+  "shots_per_kill": 1.71875,
+  "t": 58.0631944444156,
+  "win": 23
+ },
+ {
+  "alarm": 0.25,
+  "core": 0.599019607843137,
+  "hurt": {
+   "sentry": 19.0
+  },
+  "n": 24,
+  "patient": true,
+  "scrap": 27.3333333333333,
+  "set": [
+   "hammer",
+   "swarm"
+  ],
+  "shots_per_kill": 1.60829493087558,
+  "t": 54.2659722221904,
+  "win": 24
+ },
+ {
+  "alarm": 0.0,
+  "core": 0.260240963855422,
+  "hurt": {
+   "sentry": 25.0,
+   "sorter": 1.0,
+   "tick": 2.0
+  },
+  "n": 24,
+  "patient": false,
+  "scrap": 30.0833333333333,
+  "set": [
+   "awl",
+   "spark"
+  ],
+  "shots_per_kill": 1.39516129032258,
+  "t": 58.5055555555271,
+  "win": 24
+ },
+ {
+  "alarm": 0.0,
+  "core": 0.224299065420561,
+  "hurt": {
+   "sentry": 23.0,
+   "tick": 2.0
+  },
+  "n": 24,
+  "patient": true,
+  "scrap": 26.5217391304348,
+  "set": [
+   "awl",
+   "spark"
+  ],
+  "shots_per_kill": 0.70353982300885,
+  "t": 57.281944444415,
+  "win": 23
+ }
+]

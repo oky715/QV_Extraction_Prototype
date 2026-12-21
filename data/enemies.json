@@ -1,0 +1,31 @@
+{
+  "tick": {"name": "딱정이", "role": "압박", "question": "지금 거리를 벌릴 수 있는가?", "hp": 20, "plate": 0, "plate_arc": 0, "armor": 0, "core_arc": 0, "stagger": 12, "radius": 0.45,
+    "speed": 5.2, "walk": 1.8, "turn": 540, "sight": 13, "fov": 220, "react": 0.25, "hear": 1.1, "shock_mult": 1.5, "vent": 0,
+    "fuse": 0.6, "leap": 9.5, "boom_dmg": 24, "boom_r": 2.3, "loot": 1, "pack": 3},
+  "sentry": {"name": "파수병", "role": "기본 사수", "question": "언제 쏠 것인가?", "hp": 80, "plate": 34, "plate_arc": 130, "armor": 1, "core_arc": 110, "stagger": 48, "radius": 0.6,
+    "speed": 2.9, "walk": 1.5, "turn": 210, "sight": 15, "fov": 100, "react": 0.5, "hear": 1.0, "shock_mult": 1.5, "vent": 1.7,
+    "windup": 0.45, "burst": 5, "burst_gap": 0.13, "dmg": 5, "bullet_speed": 13, "spread": 8, "keep_min": 6, "keep_max": 12, "loot": 3},
+  "bulwark": {"name": "방패차", "role": "돌진", "question": "어느 방향에서 쏠 것인가?", "hp": 170, "plate": 170, "plate_arc": 170, "armor": 4, "core_arc": 130, "stagger": 110, "radius": 0.95,
+    "speed": 2.2, "walk": 1.2, "turn": 95, "sight": 14, "fov": 110, "react": 0.6, "hear": 0.9, "shock_mult": 1.3, "vent": 2.2,
+    "windup": 0.95, "charge_speed": 11.5, "charge_dist": 12, "dmg": 34, "loot": 8},
+  "kite": {"name": "솔개", "role": "정찰", "question": "무엇부터 쏠 것인가?", "hp": 34, "plate": 0, "plate_arc": 0, "armor": 0, "core_arc": 0, "stagger": 20, "radius": 0.55,
+    "speed": 4.6, "walk": 2.4, "turn": 360, "sight": 17, "fov": 360, "react": 0.5, "hear": 1.4, "shock_mult": 3.0, "vent": 0,
+    "lock": 2.0, "orbit": 7.5, "alarm": 22, "call_r": 20, "loot": 3},
+  "stake": {"name": "말뚝포", "role": "구역 봉쇄", "question": "어느 길로 갈 것인가?", "hp": 95, "plate": 60, "plate_arc": 200, "armor": 2, "core_arc": 140, "stagger": 90, "radius": 0.7,
+    "speed": 0, "walk": 0, "turn": 60, "sight": 25, "fov": 70, "react": 0.35, "hear": 0.5, "shock_mult": 2.0, "vent": 2.4,
+    "windup": 1.35, "aim_lock": 0.4, "dmg": 44, "bullet_speed": 70, "loot": 5},
+  "mender": {"name": "수리공", "role": "지원", "question": "누가 이 싸움을 길게 만드는가?", "hp": 58, "plate": 0, "plate_arc": 0, "armor": 0, "core_arc": 150, "stagger": 25, "radius": 0.55,
+    "speed": 3.6, "walk": 1.8, "turn": 300, "sight": 13, "fov": 200, "react": 0.4, "hear": 1.0, "shock_mult": 2.5, "vent": 0,
+    "heal_r": 8, "heal_hp": 12, "heal_plate": 30, "cool": 2.0, "loot": 4},
+  "sorter": {"name": "선별기", "role": "보스", "question": "욕심을 언제 멈출 것인가?", "hp": 1900, "plate": 320, "plate_arc": 150, "hull": 0.4, "part_burst": 100, "part_vent": 2.4, "armor": 3, "core_arc": 0, "stagger": 400, "radius": 1.7,
+    "speed": 2.1, "walk": 0, "turn": 70, "sight": 13, "fov": 360, "react": 0.6, "hear": 0.4, "shock_mult": 1.2, "vent": 3.4,
+    "windup": 1.1, "dmg": 9, "bullet_speed": 9.5, "slam_dmg": 38, "slam_r": 4.6, "loot": 30,
+    "parts": [
+      {"id": "shield", "name": "정면 방패", "at": [0, 1.2, -1.35], "r": 0.75, "dir": 0, "arc": 150, "use": ""},
+      {"id": "core", "name": "동력 코어", "at": [0, 1.35, -1.0], "r": 0.7, "dir": 0, "arc": 170, "use": ""},
+      {"id": "gun_l", "name": "1번 포탑", "hp": 200, "at": [-1.6, 1.7, -0.3], "r": 0.6, "dir": -60, "arc": 260, "use": "ring"},
+      {"id": "gun_r", "name": "2번 포탑", "hp": 200, "at": [1.6, 1.7, -0.3], "r": 0.6, "dir": 60, "arc": 260, "use": "ring"},
+      {"id": "press", "name": "압착 팔", "hp": 220, "at": [-0.75, 2.5, 1.25], "r": 0.6, "dir": 200, "arc": 200, "use": "slam"},
+      {"id": "hatch", "name": "투입구", "hp": 170, "at": [0.8, 1.0, 1.35], "r": 0.6, "dir": 160, "arc": 200, "use": "feed"}
+    ]}
+}

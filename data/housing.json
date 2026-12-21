@@ -1,0 +1,36 @@
+{
+  "grid": [12, 12],
+  "cell": 1.2,
+  "fixed": [{"id": "stove", "x": 5, "y": 5, "w": 2, "h": 2}],
+  "start": [
+    {"id": "bench", "x": 1, "y": 1, "r": 0},
+    {"id": "armory", "x": 8, "y": 1, "r": 0},
+    {"id": "garden", "x": 1, "y": 8, "r": 0},
+    {"id": "store", "x": 8, "y": 8, "r": 0}
+  ],
+  "order": ["shelf", "crane", "fan", "dynamo", "lamp", "shield", "pot", "mast", "sandbag"],
+  "items": {
+    "bench": {"name": "작업대", "size": [3, 3], "facility": true},
+    "armory": {"name": "정비소", "size": [3, 3], "facility": true},
+    "garden": {"name": "약초밭", "size": [3, 3], "facility": true},
+    "store": {"name": "창고", "size": [3, 3], "facility": true},
+    "shelf": {"name": "고철 선반", "size": [1, 2], "cost": [6, 0, 0], "parts": {},
+      "near": "store", "bonus": {"bag": 2}, "cap": 3, "desc": "창고에 붙이면 가방 +2. 세 개까지"},
+    "crane": {"name": "정비 크레인", "size": [2, 2], "cost": [8, 2, 0], "parts": {"mender": 1},
+      "near": "armory", "bonus": {"hp": 10}, "cap": 1, "desc": "수리공의 팔을 떼어 단 크레인. 정비소에 붙이면 최대 체력 +10"},
+    "fan": {"name": "날개 환풍기", "size": [1, 1], "cost": [3, 1, 0], "parts": {"kite": 1},
+      "near": "garden", "bonus": {"heal": 10}, "cap": 1, "desc": "솔개 날개로 만든 환풍기. 약초밭에 붙이면 구급낭 회복 +10"},
+    "dynamo": {"name": "코어 발전기", "size": [2, 2], "cost": [0, 2, 1], "parts": {"sorter": 1},
+      "near": "*", "bonus": {"discount": 0.25}, "desc": "선별기 동력 코어로 돌린다. 붙어 있는 시설은 올리기 고철 -25%"},
+    "lamp": {"name": "탐조등", "size": [1, 1], "cost": [2, 0, 0], "parts": {"sentry": 2},
+      "desc": "파수병의 눈을 떼어 만든 등. 주위를 밝힌다"},
+    "shield": {"name": "방패벽", "size": [2, 1], "cost": [4, 0, 0], "parts": {"bulwark": 1},
+      "desc": "방패차의 정면 장갑을 세운 벽"},
+    "pot": {"name": "껍질 화분", "size": [1, 1], "cost": [0, 0, 0], "parts": {"tick": 3},
+      "desc": "딱정이 껍질 셋을 엎어 만든 화분"},
+    "mast": {"name": "포신 안테나", "size": [1, 1], "cost": [2, 1, 0], "parts": {"stake": 1},
+      "desc": "말뚝포의 포신에 안테나를 달았다"},
+    "sandbag": {"name": "모래주머니", "size": [1, 1], "cost": [2, 0, 0], "parts": {},
+      "desc": "고철만 있으면 쌓는다"}
+  }
+}

@@ -1,0 +1,506 @@
+[
+ {
+  "back": false,
+  "foe": "tick",
+  "gun": "sparrow",
+  "t": 0.33
+ },
+ {
+  "back": false,
+  "foe": "sentry",
+  "gun": "sparrow",
+  "t": 2.28
+ },
+ {
+  "back": false,
+  "foe": "bulwark",
+  "gun": "sparrow",
+  "t": 11.48
+ },
+ {
+  "back": false,
+  "foe": "kite",
+  "gun": "sparrow",
+  "t": 0.55
+ },
+ {
+  "back": false,
+  "foe": "stake",
+  "gun": "sparrow",
+  "t": 4.27
+ },
+ {
+  "back": false,
+  "foe": "mender",
+  "gun": "sparrow",
+  "t": 0.77
+ },
+ {
+  "back": false,
+  "foe": "sorter",
+  "gun": "sparrow",
+  "t": 34.2
+ },
+ {
+  "back": false,
+  "foe": "tick",
+  "gun": "swarm",
+  "t": 0.27
+ },
+ {
+  "back": false,
+  "foe": "sentry",
+  "gun": "swarm",
+  "t": 1.6
+ },
+ {
+  "back": false,
+  "foe": "bulwark",
+  "gun": "swarm",
+  "t": 7.43
+ },
+ {
+  "back": false,
+  "foe": "kite",
+  "gun": "swarm",
+  "t": 0.43
+ },
+ {
+  "back": false,
+  "foe": "stake",
+  "gun": "swarm",
+  "t": 2.27
+ },
+ {
+  "back": false,
+  "foe": "mender",
+  "gun": "swarm",
+  "t": 0.68
+ },
+ {
+  "back": false,
+  "foe": "sorter",
+  "gun": "swarm",
+  "t": 33.68
+ },
+ {
+  "back": false,
+  "foe": "tick",
+  "gun": "longpole",
+  "t": 0.23
+ },
+ {
+  "back": false,
+  "foe": "sentry",
+  "gun": "longpole",
+  "t": 1.3
+ },
+ {
+  "back": false,
+  "foe": "bulwark",
+  "gun": "longpole",
+  "t": 6.58
+ },
+ {
+  "back": false,
+  "foe": "kite",
+  "gun": "longpole",
+  "t": 0.37
+ },
+ {
+  "back": false,
+  "foe": "stake",
+  "gun": "longpole",
+  "t": 1.82
+ },
+ {
+  "back": false,
+  "foe": "mender",
+  "gun": "longpole",
+  "t": 0.63
+ },
+ {
+  "back": false,
+  "foe": "sorter",
+  "gun": "longpole",
+  "t": 25.67
+ },
+ {
+  "back": false,
+  "foe": "tick",
+  "gun": "hammer",
+  "t": 0.07
+ },
+ {
+  "back": false,
+  "foe": "sentry",
+  "gun": "hammer",
+  "t": 0.87
+ },
+ {
+  "back": false,
+  "foe": "bulwark",
+  "gun": "hammer",
+  "t": 2.46
+ },
+ {
+  "back": false,
+  "foe": "kite",
+  "gun": "hammer",
+  "t": 0.07
+ },
+ {
+  "back": false,
+  "foe": "stake",
+  "gun": "hammer",
+  "t": 0.87
+ },
+ {
+  "back": false,
+  "foe": "mender",
+  "gun": "hammer",
+  "t": 0.2
+ },
+ {
+  "back": false,
+  "foe": "sorter",
+  "gun": "hammer",
+  "t": 27.78
+ },
+ {
+  "back": false,
+  "foe": "tick",
+  "gun": "spark",
+  "t": 0.17
+ },
+ {
+  "back": false,
+  "foe": "sentry",
+  "gun": "spark",
+  "t": 1.92
+ },
+ {
+  "back": false,
+  "foe": "bulwark",
+  "gun": "spark",
+  "t": 7.43
+ },
+ {
+  "back": false,
+  "foe": "kite",
+  "gun": "spark",
+  "t": 0.17
+ },
+ {
+  "back": false,
+  "foe": "stake",
+  "gun": "spark",
+  "t": 2.03
+ },
+ {
+  "back": false,
+  "foe": "mender",
+  "gun": "spark",
+  "t": 0.28
+ },
+ {
+  "back": false,
+  "foe": "sorter",
+  "gun": "spark",
+  "t": 40.0
+ },
+ {
+  "back": false,
+  "foe": "tick",
+  "gun": "awl",
+  "t": 0.03
+ },
+ {
+  "back": false,
+  "foe": "sentry",
+  "gun": "awl",
+  "t": 1.72
+ },
+ {
+  "back": false,
+  "foe": "bulwark",
+  "gun": "awl",
+  "t": 11.67
+ },
+ {
+  "back": false,
+  "foe": "kite",
+  "gun": "awl",
+  "t": 0.03
+ },
+ {
+  "back": false,
+  "foe": "stake",
+  "gun": "awl",
+  "t": 3.4
+ },
+ {
+  "back": false,
+  "foe": "mender",
+  "gun": "awl",
+  "t": 0.03
+ },
+ {
+  "back": false,
+  "foe": "sorter",
+  "gun": "awl",
+  "t": 34.93
+ },
+ {
+  "back": true,
+  "foe": "tick",
+  "gun": "sparrow",
+  "t": 0.33
+ },
+ {
+  "back": true,
+  "foe": "sentry",
+  "gun": "sparrow",
+  "t": 0.55
+ },
+ {
+  "back": true,
+  "foe": "bulwark",
+  "gun": "sparrow",
+  "t": 0.98
+ },
+ {
+  "back": true,
+  "foe": "kite",
+  "gun": "sparrow",
+  "t": 0.55
+ },
+ {
+  "back": true,
+  "foe": "stake",
+  "gun": "sparrow",
+  "t": 0.55
+ },
+ {
+  "back": true,
+  "foe": "mender",
+  "gun": "sparrow",
+  "t": 0.33
+ },
+ {
+  "back": true,
+  "foe": "sorter",
+  "gun": "sparrow",
+  "t": 34.42
+ },
+ {
+  "back": true,
+  "foe": "tick",
+  "gun": "swarm",
+  "t": 0.27
+ },
+ {
+  "back": true,
+  "foe": "sentry",
+  "gun": "swarm",
+  "t": 0.6
+ },
+ {
+  "back": true,
+  "foe": "bulwark",
+  "gun": "swarm",
+  "t": 1.27
+ },
+ {
+  "back": true,
+  "foe": "kite",
+  "gun": "swarm",
+  "t": 0.43
+ },
+ {
+  "back": true,
+  "foe": "stake",
+  "gun": "swarm",
+  "t": 0.68
+ },
+ {
+  "back": true,
+  "foe": "mender",
+  "gun": "swarm",
+  "t": 0.43
+ },
+ {
+  "back": true,
+  "foe": "sorter",
+  "gun": "swarm",
+  "t": 39.74
+ },
+ {
+  "back": true,
+  "foe": "tick",
+  "gun": "longpole",
+  "t": 0.23
+ },
+ {
+  "back": true,
+  "foe": "sentry",
+  "gun": "longpole",
+  "t": 0.5
+ },
+ {
+  "back": true,
+  "foe": "bulwark",
+  "gun": "longpole",
+  "t": 1.02
+ },
+ {
+  "back": true,
+  "foe": "kite",
+  "gun": "longpole",
+  "t": 0.37
+ },
+ {
+  "back": true,
+  "foe": "stake",
+  "gun": "longpole",
+  "t": 0.62
+ },
+ {
+  "back": true,
+  "foe": "mender",
+  "gun": "longpole",
+  "t": 0.37
+ },
+ {
+  "back": true,
+  "foe": "sorter",
+  "gun": "longpole",
+  "t": 32.3
+ },
+ {
+  "back": true,
+  "foe": "tick",
+  "gun": "hammer",
+  "t": 0.07
+ },
+ {
+  "back": true,
+  "foe": "sentry",
+  "gun": "hammer",
+  "t": 0.07
+ },
+ {
+  "back": true,
+  "foe": "bulwark",
+  "gun": "hammer",
+  "t": 1.65
+ },
+ {
+  "back": true,
+  "foe": "kite",
+  "gun": "hammer",
+  "t": 0.07
+ },
+ {
+  "back": true,
+  "foe": "stake",
+  "gun": "hammer",
+  "t": 0.87
+ },
+ {
+  "back": true,
+  "foe": "mender",
+  "gun": "hammer",
+  "t": 0.07
+ },
+ {
+  "back": true,
+  "foe": "sorter",
+  "gun": "hammer",
+  "t": 40.0
+ },
+ {
+  "back": true,
+  "foe": "tick",
+  "gun": "spark",
+  "t": 0.17
+ },
+ {
+  "back": true,
+  "foe": "sentry",
+  "gun": "spark",
+  "t": 0.63
+ },
+ {
+  "back": true,
+  "foe": "bulwark",
+  "gun": "spark",
+  "t": 1.32
+ },
+ {
+  "back": true,
+  "foe": "kite",
+  "gun": "spark",
+  "t": 0.17
+ },
+ {
+  "back": true,
+  "foe": "stake",
+  "gun": "spark",
+  "t": 0.63
+ },
+ {
+  "back": true,
+  "foe": "mender",
+  "gun": "spark",
+  "t": 0.28
+ },
+ {
+  "back": true,
+  "foe": "sorter",
+  "gun": "spark",
+  "t": 24.5
+ },
+ {
+  "back": true,
+  "foe": "tick",
+  "gun": "awl",
+  "t": 0.03
+ },
+ {
+  "back": true,
+  "foe": "sentry",
+  "gun": "awl",
+  "t": 0.03
+ },
+ {
+  "back": true,
+  "foe": "bulwark",
+  "gun": "awl",
+  "t": 1.72
+ },
+ {
+  "back": true,
+  "foe": "kite",
+  "gun": "awl",
+  "t": 0.03
+ },
+ {
+  "back": true,
+  "foe": "stake",
+  "gun": "awl",
+  "t": 0.03
+ },
+ {
+  "back": true,
+  "foe": "mender",
+  "gun": "awl",
+  "t": 0.03
+ },
+ {
+  "back": true,
+  "foe": "sorter",
+  "gun": "awl",
+  "t": 40.0
+ }
+]

@@ -1,0 +1,35 @@
+"""퓨즈 운송함. 뚜껑 도장은 열어도 남고 잠금등만 꺼진다."""
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import bmesh
+from kit import GRAPHITE, INK, SAND, VIOLET, box, export, mat, node
+
+body = node("Body")
+box(body, (.98, .50, .70), (0, .33, 0), SAND, bevel=.07)
+box(body, (.98, .12, .66), (0, .06, 0), INK)
+box(body, (.36, .20, .08), (0, .48, .35), GRAPHITE, bevel=.03)
+
+lid = node("Lid", (0, .67, 0))
+shell = box(lid, (.96, .15, .70), (0, .645, 0), SAND, bevel=.05, taper=(.95, .88))
+for s in (-1, 1):
+    box(body, (.16, .52, .76), (.44*s, .33, 0), GRAPHITE, bevel=.05)
+    box(lid, (.17, .16, .74), (.43*s, .645, 0), GRAPHITE, bevel=.05, taper=(.95, .88))
+
+# 설비함처럼 모서리를 따라 옆면까지 이어지는 도장.
+shell.data.materials.append(mat(GRAPHITE))
+shell.data.materials.append(mat(VIOLET))
+bm = bmesh.new()
+bm.from_mesh(shell.data)
+for x in (-.32, -.265, -.065, -.01):
+    bmesh.ops.bisect_plane(bm, geom=[*bm.verts, *bm.edges, *bm.faces],
+                           plane_co=(x, 0, 0), plane_no=(1, 0, 0))
+for face in bm.faces:
+    x = face.calc_center_median().x
+    if -.32 < x < -.01:
+        face.material_index = 2 if -.265 < x < -.065 else 1
+bm.to_mesh(shell.data)
+bm.free()
+
+lamp = node("Lamp", (0, .5, .4))
+box(lamp, (.26, .10, .06), (0, .5, .4), VIOLET, glow=.85, bevel=.015)
+export("props/crate_fuse")

@@ -1,0 +1,15 @@
+{
+  "player": {"hp": 100, "speed": 4.6, "run": 1.28, "radius": 0.45, "dash_speed": 12.5, "dash_time": 0.3, "dash_cd": 1.5, "heal": 45, "heal_time": 1.5, "medkits": 2, "bag": 20,
+    "noise_walk": 3, "noise_run": 8, "sight": 24},
+  "raid": {"time": 300, "shooters_max": 2, "falloff_start": 0.5, "falloff_end": 0.5, "run_dodge_spread": 2.2, "offscreen_delay": 0.6,
+    "wall_muffle": 0.55, "alarm_decay": 1.0, "alarm_quiet": 4.0, "alarm_steps": [40, 70, 100],
+    "waves": [{}, {"tick": 3}, {"sentry": 2}], "lift_wave": {"tick": 3}},
+  "extract": {"lift": {"name": "화물 승강기", "time": 14, "noise": 40, "need": ""}, "drain": {"name": "배수로", "time": 4, "noise": 0, "need": "fuse"}},
+  "loot": {"scrap": {"name": "고철", "w": 1.0}, "chip": {"name": "회로", "w": 0.5}, "core": {"name": "동력 코어", "w": 4.0}, "fuse": {"name": "퓨즈", "w": 1.0}},
+  "facilities": {
+    "bench": {"name": "작업대", "desc": "다음 총기를 조립한다.", "max": 3, "cost": [[20, 2, 0], [35, 6, 0], [50, 10, 1]]},
+    "armory": {"name": "정비소", "desc": "최대 체력 +15", "max": 3, "cost": [[15, 1, 0], [30, 4, 0], [45, 8, 1]]},
+    "garden": {"name": "약초밭", "desc": "구급낭 +1", "max": 2, "cost": [[15, 0, 0], [30, 3, 0]]},
+    "store": {"name": "창고", "desc": "가방 용량 +6", "max": 3, "cost": [[12, 0, 0], [25, 3, 0], [40, 6, 1]]}
+  }
+}

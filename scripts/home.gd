@@ -1,0 +1,965 @@
+class_name Home
+extends Node
+## 거점. 격자 위에 시설과 가구를 놓고, 오른쪽에서 장비를 고른 뒤 출격한다.
+## 꾸미기 모드에서는 해체한 기계의 부품으로 만든 물건을 칸에 맞춰 놓는다.
+
+signal go(mode: String)
+
+const SIDE := 428.0
+const BAR := 182.0
+## 평소에는 마당을 왼쪽에, 꾸미기에서는 격자 전체를 가운데에 둔다.
+const VIEW := {
+	"home": [Vector3(17, 16.5, 17), Vector3(3.6, -1.6, -3.6)],
+	"edit": [Vector3(17.4, 23.6, 17.4), Vector3(1.3, -0.2, 1.3)]}
+
+var result := {}
+var ui: Control
+var scene: Node3D
+var cam: Camera3D
+var cam_now: Array = VIEW.home.duplicate()
+var deco: Node3D
+var lines: Node3D
+var ghost: Node3D
+var marks: Node3D
+var nodes: Array[Node3D] = []
+var cards: HBoxContainer
+var list: GridContainer
+var info: VBoxContainer
+var res: HBoxContainer
+var slot := 0
+var slots: HBoxContainer
+var show_id := ""
+var side: PanelContainer
+var deco_btn: Button
+var deco_sum: Label
+
+# 꾸미기
+var edit := false
+var edit_ui: Control
+var shop: HBoxContainer
+var parts_row: HBoxContainer
+var hint: Label
+var tools := {}
+## 들고 있는 물건. moving은 원래 놓여 있던 순번이고, 새로 꺼낸 물건이면 -1이다.
+var held := {}
+var moving := -1
+var held_src := ""
+var ghost_key := ""
+
+
+func _ready() -> void:
+	show_id = Game.save.loadout[0]
+	_build_scene()
+	_build_ui()
+	refresh()
+	if not result.is_empty():
+		_show_result()
+
+
+func _process(dt: float) -> void:
+	var want: Array = VIEW.edit if edit else VIEW.home
+	var k := minf(1.0, dt * 6.0)
+	cam_now[0] = (cam_now[0] as Vector3).lerp(want[0], k)
+	cam_now[1] = (cam_now[1] as Vector3).lerp(want[1], k)
+	cam.position = cam_now[0]
+	cam.look_at(cam_now[1])
+
+
+# ---------- 격자 좌표 ----------
+
+static func cell() -> float:
+	return float(Game.house.cell)
+
+
+static func origin() -> Vector2:
+	var g: Array = Game.house.grid
+	return -Vector2(float(g[0]), float(g[1])) * cell() * 0.5
+
+
+## 배치가 차지하는 칸의 한가운데.
+static func center_of(p: Dictionary) -> Vector3:
+	var s := Housing.size_of(p)
+	var c := origin() + (Vector2(int(p.x), int(p.y)) + Vector2(s) * 0.5) * cell()
+	return Vector3(c.x, 0, c.y)
+
+
+## 화면 위치를 바닥 칸 좌표로 바꾼다. 칸 한가운데가 0.5다.
+func floor_at(screen: Vector2) -> Vector2:
+	var o := cam.project_ray_origin(screen)
+	var n := cam.project_ray_normal(screen)
+	if absf(n.y) < 0.001:
+		return Vector2(-99, -99)
+	var hit := o + n * (-o.y / n.y)
+	return (Vector2(hit.x, hit.z) - origin()) / cell()
+
+
+## 지금 놓여 있는 것들. 들어 올린 물건은 빼고 본다.
+func others() -> Array:
+	var out: Array = Game.save.layout.duplicate()
+	if moving >= 0:
+		out.remove_at(moving)
+	return out
+
+
+# ---------- 작업장 ----------
+
+func _build_scene() -> void:
+	scene = Node3D.new()
+	add_child(scene)
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color("1a2426")
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color("8da9b8")
+	env.ambient_light_energy = 0.68
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.glow_enabled = true
+	env.glow_intensity = 0.5
+	env.glow_hdr_threshold = 1.1
+	var we := WorldEnvironment.new()
+	we.environment = env
+	scene.add_child(we)
+	var sun := DirectionalLight3D.new()
+	sun.light_color = Color("f5dab0")
+	sun.light_energy = 1.42
+	sun.rotation = Vector3(-0.75, 1.9, 0)
+	sun.shadow_enabled = true
+	scene.add_child(sun)
+	cam = Camera3D.new()
+	cam.fov = 32
+	scene.add_child(cam)
+	cam.position = cam_now[0]
+	cam.look_at(cam_now[1])
+	cam.make_current()
+	var yard := Art.model("home/yard")
+	if yard:
+		scene.add_child(yard)
+	else:
+		Shapes.box(scene, Vector3(15.6, 0.6, 15.6), Vector3(0, -0.3, 0), "5b5f4e")
+		Shapes.box(scene, Vector3(16.0, 0.3, 16.0), Vector3(0, -0.62, 0), "3a3f36")
+		for i in 8:
+			Shapes.box(scene, Vector3(1.75, 1.5 + 0.3 * (i % 3), 0.2), Vector3(-6.9 + i * 1.95, 0.8, -7.55), ["8c5230", "6a6f5c", "4a7a70"][i % 3])
+			Shapes.box(scene, Vector3(0.2, 1.4 + 0.3 * (i % 2), 1.75), Vector3(-7.55, 0.8, -6.9 + i * 1.95), ["6a6f5c", "a0603a", "525c60"][i % 3])
+	# 가운데 난로는 고정물이라 옮길 수 없다.
+	for f in Game.house.fixed:
+		var c := origin() + (Vector2(float(f.x), float(f.y)) + Vector2(float(f.w), float(f.h)) * 0.5) * cell()
+		var at := Vector3(c.x, 0, c.y)
+		Shapes.cyl(scene, 0.8, 0.4, at + Vector3(0, 0.2, 0), "3d4a3a")
+		Shapes.cyl(scene, 0.5, 0.1, at + Vector3(0, 0.42, 0), "ff9a3d", 2.5)
+		var l := OmniLight3D.new()
+		l.light_color = Color("ffb04d")
+		l.light_energy = 2.4
+		l.omni_range = 7
+		l.position = at + Vector3(0, 1.4, 0)
+		scene.add_child(l)
+	deco = Node3D.new()
+	scene.add_child(deco)
+	marks = Node3D.new()
+	scene.add_child(marks)
+	ghost = Node3D.new()
+	scene.add_child(ghost)
+	lines = Node3D.new()
+	lines.visible = false
+	scene.add_child(lines)
+	var g: Array = Game.house.grid
+	var o := origin()
+	for i in int(g[0]) + 1:
+		Shapes.box(lines, Vector3(0.04, 0.02, float(g[1]) * cell()), Vector3(o.x + i * cell(), 0.03, 0), "e9e2d0", 0.0, 0.28)
+	for j in int(g[1]) + 1:
+		Shapes.box(lines, Vector3(float(g[0]) * cell(), 0.02, 0.04), Vector3(0, 0.03, o.y + j * cell()), "e9e2d0", 0.0, 0.28)
+
+
+func _build_pieces() -> void:
+	for c in deco.get_children():
+		deco.remove_child(c)
+		c.queue_free()
+	nodes.clear()
+	var layout: Array = Game.save.layout
+	for i in layout.size():
+		var p: Dictionary = layout[i]
+		var n := _model(p.id)
+		n.position = center_of(p)
+		n.rotation.y = PI / 2 * int(p.r)
+		n.visible = i != moving
+		deco.add_child(n)
+		nodes.append(n)
+
+
+## 물건 하나의 겉모습. 회전하지 않았을 때 가로가 x, 세로가 z다.
+func _model(id: String) -> Node3D:
+	var n := Node3D.new()
+	var art := Art.model("home/" + id + ("_%d" % int(Game.save[id]) if Housing.is_facility(id) else ""))
+	_glow(id, n)
+	if art:
+		n.add_child(art)
+		return n
+	if Housing.is_facility(id):
+		var f := Node3D.new()
+		f.scale = Vector3.ONE * (3.4 / 4.6)
+		n.add_child(f)
+		_facility(id, f)
+		return n
+	match id:
+		"shelf":
+			for s in [-1, 1]:
+				for t in [-1, 1]:
+					Shapes.box(n, Vector3(0.08, 1.9, 0.08), Vector3(0.42 * s, 0.95, 1.0 * t), "39424e")
+			for h in 3:
+				Shapes.box(n, Vector3(0.95, 0.06, 2.2), Vector3(0, 0.35 + h * 0.6, 0), "8c5230")
+				for k in 2 + h % 2:
+					Shapes.box(n, Vector3(0.5, 0.36, 0.5), Vector3(0.05 * (k % 2), 0.56 + h * 0.6, -0.65 + k * 0.62), ["4a7a70", "c9a25a", "6a6f5c"][(h + k) % 3])
+		"crane":
+			Shapes.box(n, Vector3(2.0, 0.25, 2.0), Vector3(0, 0.12, 0), "525c60")
+			Shapes.cyl(n, 0.22, 2.6, Vector3(-0.6, 1.4, -0.6), "e3a83a")
+			Shapes.box(n, Vector3(2.0, 0.22, 0.26), Vector3(0.2, 2.65, -0.6), "e3a83a")
+			Shapes.box(n, Vector3(0.05, 1.1, 0.05), Vector3(0.95, 2.05, -0.6), "14181b")
+			Shapes.box(n, Vector3(0.36, 0.2, 0.36), Vector3(0.95, 1.45, -0.6), "5fe3d0", 0.8)
+			# 수리공의 집게 팔
+			Shapes.box(n, Vector3(0.7, 0.5, 0.6), Vector3(0.45, 0.5, 0.5), "39424e")
+			for s in [-1, 1]:
+				Shapes.box(n, Vector3(0.1, 0.1, 0.5), Vector3(0.45 + 0.18 * s, 0.85, 0.75), "c8ccd2")
+		"fan":
+			Shapes.box(n, Vector3(1.0, 0.9, 0.5), Vector3(0, 0.45, 0.15), "4a5450")
+			Shapes.cyl(n, 0.4, 0.12, Vector3(0, 0.55, -0.14), "2a3032").rotation.x = PI / 2
+			var r := Node3D.new()
+			r.position = Vector3(0, 0.55, -0.22)
+			n.add_child(r)
+			for k in 3:
+				Shapes.box(r, Vector3(0.12, 0.62, 0.03), Vector3(0, 0, 0), "d8c48c").rotation.z = k * TAU / 3
+			Shapes.ball(n, 0.09, Vector3(0, 0.55, -0.26), "ee6a45", 1.2)
+		"dynamo":
+			Shapes.box(n, Vector3(2.0, 0.3, 2.0), Vector3(0, 0.15, 0), "39424e")
+			Shapes.cyl(n, 0.55, 1.2, Vector3(0, 0.9, 0), "2a3032")
+			Shapes.cyl(n, 0.4, 1.0, Vector3(0, 1.0, 0), "5fe3d0", 2.0, 0.85)
+			Shapes.cyl(n, 0.62, 0.12, Vector3(0, 1.55, 0), "e3a83a")
+			for s in [-1, 1]:
+				Shapes.box(n, Vector3(0.12, 0.12, 0.9), Vector3(0.75 * s, 0.38, 0.4), "14181b")
+		"lamp":
+			Shapes.cyl(n, 0.3, 0.12, Vector3(0, 0.06, 0), "39424e")
+			Shapes.cyl(n, 0.06, 1.6, Vector3(0, 0.85, 0), "525c60")
+			Shapes.box(n, Vector3(0.5, 0.36, 0.42), Vector3(0, 1.75, 0), "6a6f5c")
+			Shapes.ball(n, 0.14, Vector3(0, 1.75, -0.22), "ffcf7a", 3.0)
+		"shield":
+			for k in 3:
+				var b := Shapes.box(n, Vector3(0.78, 1.25, 0.16), Vector3(-0.78 + k * 0.78, 0.66, 0.08 * absf(k - 1)), ["c9b27c", "b3642f", "c9b27c"][k])
+				b.rotation.y = 0.22 * (k - 1)
+			Shapes.box(n, Vector3(2.2, 0.12, 0.5), Vector3(0, 0.06, 0.2), "39424e")
+			Shapes.box(n, Vector3(0.5, 0.08, 0.04), Vector3(0, 1.0, -0.06), "14181b")
+		"pot":
+			for k in 3:
+				var a := k * TAU / 3
+				var at := Vector3(cos(a) * 0.26, 0.0, sin(a) * 0.26)
+				var s := Shapes.ball(n, 0.24, at, "3f5a3a")
+				s.scale = Vector3(1, 0.7, 1)
+				Shapes.ball(n, 0.13, at + Vector3(0, 0.22, 0), ["6f9a4a", "86b05a", "6f9a4a"][k])
+		"mast":
+			Shapes.box(n, Vector3(0.7, 0.3, 0.7), Vector3(0, 0.15, 0), "525c60")
+			Shapes.cyl(n, 0.12, 2.4, Vector3(0, 1.5, 0), "8c5230")
+			for h in 3:
+				Shapes.box(n, Vector3(0.7 - h * 0.18, 0.04, 0.04), Vector3(0, 2.0 + h * 0.3, 0), "c8ccd2")
+			Shapes.ball(n, 0.07, Vector3(0, 2.78, 0), "ff5a45", 3.0)
+		"sandbag":
+			for k in 5:
+				var at := Vector3(-0.27 + 0.54 * (k % 2), 0.12, -0.18 + 0.36 * int(k / 2)) if k < 4 else Vector3(0, 0.34, 0)
+				var b := Shapes.box(n, Vector3(0.5, 0.22, 0.34), at, "b8a37a")
+				b.rotation.y = 0.15 * (k - 2)
+	return n
+
+
+## 불빛은 모델 파일이 있어도 게임이 켠다.
+func _glow(id: String, n: Node3D) -> void:
+	var d: Array = {"dynamo": ["5fe3d0", 1.2, 3.5, Vector3(0, 1.4, 0)], "lamp": ["ffcf7a", 1.6, 4.5, Vector3(0, 1.7, -0.4)]}.get(id, [])
+	if d.is_empty():
+		return
+	var l := OmniLight3D.new()
+	l.light_color = Color(d[0])
+	l.light_energy = d[1]
+	l.omni_range = d[2]
+	l.position = d[3]
+	n.add_child(l)
+
+
+## 시설은 단계마다 부품이 눈에 보이게 늘어난다.
+func _facility(id: String, n: Node3D) -> void:
+	var lv := int(Game.save[id])
+	Shapes.box(n, Vector3(4.6, 0.12, 4.6), Vector3(0, 0.06, 0), "6f7362" if lv == 0 else "7d7a63")
+	match id:
+		"bench":
+			Shapes.box(n, Vector3(2.6, 0.16, 1.1), Vector3(0, 0.95, 0), "a0603a")
+			for s in [-1, 1]:
+				Shapes.box(n, Vector3(0.16, 0.9, 1.0), Vector3(1.1 * s, 0.5, 0), "5a4632")
+			if lv >= 1:
+				Shapes.box(n, Vector3(2.6, 1.3, 0.14), Vector3(0, 1.7, -0.6), "3f6f68")
+				var g := Shapes.gun("hammer")
+				g.position = Vector3(-0.3, 1.9, -0.45)
+				g.rotation.y = PI / 2
+				n.add_child(g)
+			if lv >= 2:
+				Shapes.cyl(n, 0.35, 1.5, Vector3(1.7, 0.8, -1.2), "7fd8ff", 0.8)
+			if lv >= 3:
+				Shapes.box(n, Vector3(3.6, 0.14, 3.0), Vector3(0, 2.8, -0.4), "b3642f")
+				for s in [-1, 1]:
+					Shapes.box(n, Vector3(0.14, 2.8, 0.14), Vector3(1.7 * s, 1.4, -1.8), "39424e")
+		"armory":
+			Shapes.box(n, Vector3(0.2, 1.8, 0.2), Vector3(0, 0.95, 0), "39424e")
+			Shapes.box(n, Vector3(1.1, 1.0, 0.5), Vector3(0, 1.6, 0), "4f6f5d" if lv == 0 else "c9b27c")
+			for i in lv:
+				Shapes.box(n, Vector3(0.9, 1.6, 0.6), Vector3(-1.5 + i * 1.5, 0.85, -1.6), ["8c5230", "c8553d", "5d6a70"][i])
+				Shapes.box(n, Vector3(0.5, 0.08, 0.06), Vector3(-1.5 + i * 1.5, 1.2, -1.28), "5fe3d0", 1.6)
+		"garden":
+			for i in 2 + lv * 2:
+				var p := Vector3(-1.3 + (i % 3) * 1.3, 0, -1.0 + (i / 3) * 1.6)
+				Shapes.box(n, Vector3(1.1, 0.35, 1.2), p + Vector3(0, 0.2, 0), "5a4632")
+				for k in 4:
+					Shapes.ball(n, 0.22 + 0.06 * lv, p + Vector3(-0.28 + 0.56 * (k % 2), 0.5 + 0.06 * lv, -0.3 + 0.6 * (k / 2)), ["6f9a4a", "86b05a"][k % 2])
+		"store":
+			for i in 2 + lv * 3:
+				Shapes.box(n, Vector3(1.0, 0.9, 1.0), Vector3(-1.3 + (i % 3) * 1.25, 0.55 + (i / 6) * 0.95, -1.0 + ((i / 3) % 2) * 1.4), ["a0603a", "4a7a70", "c9a25a", "6a6f5c"][i % 4])
+
+
+## 바닥에 칸 크기만 한 판을 깐다. 놓을 자리, 효과를 받는 시설 표시에 쓴다.
+func _plate(p: Dictionary, hex: String, alpha: float, y := 0.05) -> void:
+	var s := Housing.size_of(p)
+	Shapes.box(marks, Vector3(s.x * cell() - 0.08, 0.03, s.y * cell() - 0.08), center_of(p) + Vector3(0, y, 0), hex, 0.6, alpha)
+
+
+func _draw_held() -> void:
+	for c in marks.get_children():
+		marks.remove_child(c)
+		c.queue_free()
+	var key := "" if held.is_empty() else "%s|%d" % [held.id, int(held.r)]
+	if key != ghost_key:
+		ghost_key = key
+		for c in ghost.get_children():
+			ghost.remove_child(c)
+			c.queue_free()
+		if not held.is_empty():
+			var m := _model(held.id)
+			ghost.add_child(m)
+			for mi in m.find_children("*", "MeshInstance3D", true, false):
+				(mi as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			for l in m.find_children("*", "OmniLight3D", true, false):
+				l.visible = false
+	if held.is_empty():
+		return
+	ghost.position = center_of(held) + Vector3(0, 0.15, 0)
+	ghost.rotation.y = PI / 2 * int(held.r)
+	var lay := others()
+	var ok := Housing.fits(held, lay)
+	# 놓을 수 있으면 흰 그림자, 없으면 붉은 그림자.
+	var tint := Shapes.mat("e9e2d0" if ok else "ff7a65", 0.4, 0.55)
+	for mi in ghost.find_children("*", "MeshInstance3D", true, false):
+		(mi as MeshInstance3D).material_override = tint
+	_plate(held, "7be08a" if ok else "ff5a45", 0.45)
+	# 효과를 주는 짝 시설: 붙어 있으면 청록, 아직 떨어져 있으면 흐린 겨자색으로 알려 준다.
+	var want: String = Housing.item(held.id).get("near", "")
+	if want != "":
+		var on := Housing.partners(held, lay)
+		for q in lay:
+			if Housing.is_facility(q.id) and (want == "*" or q.id == want):
+				_plate(q, "5fe3d0" if q in on else "e3a83a", 0.38 if q in on else 0.16, 0.14)
+
+
+# ---------- 화면 ----------
+
+func _build_ui() -> void:
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	ui = Control.new()
+	ui.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(ui)
+	var head := VBoxContainer.new()
+	head.position = Vector2(22, 16)
+	head.add_theme_constant_override("separation", 8)
+	ui.add_child(head)
+	var title := HBoxContainer.new()
+	title.add_theme_constant_override("separation", 12)
+	head.add_child(title)
+	var mark: Control = Ui.icon("home_logo", 52, Ui.VERMILION)
+	if mark == null:
+		mark = ColorRect.new()
+		mark.color = Ui.VERMILION
+		mark.custom_minimum_size = Vector2(8, 0)
+	title.add_child(mark)
+	title.add_child(Ui.label("쿼터뷰 익스트랙션 프로토타입", 26, Ui.IVORY, true))
+	var plate := PanelContainer.new()
+	plate.add_theme_stylebox_override("panel", Ui.panel(Color(Ui.PLATE, 0.92), 12, 10))
+	head.add_child(plate)
+	res = HBoxContainer.new()
+	res.add_theme_constant_override("separation", 20)
+	plate.add_child(res)
+	var dr := HBoxContainer.new()
+	dr.add_theme_constant_override("separation", 12)
+	head.add_child(dr)
+	deco_btn = Ui.button("거점 꾸미기", Ui.SLATE, 17)
+	deco_btn.custom_minimum_size = Vector2(150, 44)
+	deco_btn.pressed.connect(set_edit.bind(true))
+	dr.add_child(deco_btn)
+	var sp := PanelContainer.new()
+	sp.add_theme_stylebox_override("panel", Ui.panel(Color(Ui.PLATE, 0.92), 10, 10))
+	sp.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	dr.add_child(sp)
+	deco_sum = Ui.label("", 15, Ui.TEAL)
+	sp.add_child(deco_sum)
+
+	cards = HBoxContainer.new()
+	cards.add_theme_constant_override("separation", 10)
+	cards.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	cards.offset_left = 22
+	cards.offset_right = -SIDE - 22
+	cards.offset_top = -164
+	cards.offset_bottom = -20
+	ui.add_child(cards)
+
+	side = PanelContainer.new()
+	side.add_theme_stylebox_override("panel", Ui.panel(Color(Ui.PLATE, 0.97), 0, 18))
+	side.set_anchors_preset(Control.PRESET_RIGHT_WIDE)
+	side.offset_left = -SIDE
+	ui.add_child(side)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 12)
+	side.add_child(v)
+	slots = HBoxContainer.new()
+	slots.add_theme_constant_override("separation", 8)
+	v.add_child(slots)
+	list = GridContainer.new()
+	list.columns = 3
+	list.add_theme_constant_override("h_separation", 8)
+	list.add_theme_constant_override("v_separation", 8)
+	v.add_child(list)
+	info = VBoxContainer.new()
+	info.add_theme_constant_override("separation", 7)
+	info.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_child(info)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	v.add_child(row)
+	var r := Ui.button("사격장", Ui.SLATE, 19)
+	r.custom_minimum_size = Vector2(116, 66)
+	r.pressed.connect(func(): go.emit("range"))
+	row.add_child(r)
+	var b := Ui.button("출격", Ui.MUSTARD, 30)
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.pressed.connect(func(): go.emit("raid"))
+	row.add_child(b)
+	_build_edit_ui()
+
+
+## 꾸미기 화면: 아래는 만들 수 있는 물건, 오른쪽 위는 손에 든 물건을 다루는 단추.
+func _build_edit_ui() -> void:
+	edit_ui = Control.new()
+	edit_ui.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	edit_ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	edit_ui.visible = false
+	ui.add_child(edit_ui)
+	var bar := PanelContainer.new()
+	bar.add_theme_stylebox_override("panel", Ui.panel(Color(Ui.PLATE, 0.95), 0, 12))
+	bar.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	bar.offset_top = -BAR
+	edit_ui.add_child(bar)
+	var sc := ScrollContainer.new()
+	sc.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	sc.scroll_deadzone = 12
+	bar.add_child(sc)
+	shop = HBoxContainer.new()
+	shop.add_theme_constant_override("separation", 10)
+	shop.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	sc.add_child(shop)
+
+	var top := VBoxContainer.new()
+	top.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	top.offset_left = -560
+	top.offset_right = -22
+	top.offset_top = 16
+	top.alignment = BoxContainer.ALIGNMENT_END
+	top.add_theme_constant_override("separation", 8)
+	edit_ui.add_child(top)
+	var btns := HBoxContainer.new()
+	btns.alignment = BoxContainer.ALIGNMENT_END
+	btns.add_theme_constant_override("separation", 8)
+	top.add_child(btns)
+	for t in [["rotate", "돌리기", Ui.SLATE], ["stash", "보관", Ui.SLATE], ["cancel", "취소", Ui.SLATE], ["done", "완료", Ui.MUSTARD]]:
+		var k := Ui.button(t[1], t[2], 18)
+		k.custom_minimum_size = Vector2(104, 52)
+		k.pressed.connect(_tool.bind(t[0]))
+		btns.add_child(k)
+		tools[t[0]] = k
+	var hp := PanelContainer.new()
+	hp.add_theme_stylebox_override("panel", Ui.panel(Color(Ui.PLATE, 0.92), 12, 10))
+	top.add_child(hp)
+	hint = Ui.label("", 15, Ui.IVORY)
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hint.custom_minimum_size.x = 500
+	hp.add_child(hint)
+	var pp := PanelContainer.new()
+	pp.add_theme_stylebox_override("panel", Ui.panel(Color(Ui.PLATE, 0.92), 12, 8))
+	pp.size_flags_horizontal = Control.SIZE_SHRINK_END
+	top.add_child(pp)
+	parts_row = HBoxContainer.new()
+	parts_row.add_theme_constant_override("separation", 12)
+	pp.add_child(parts_row)
+
+
+func set_edit(on: bool) -> void:
+	if not on:
+		_cancel()
+	edit = on
+	side.visible = not on
+	cards.visible = not on
+	deco_btn.get_parent().visible = not on
+	edit_ui.visible = on
+	lines.visible = on
+	refresh.call_deferred()
+
+
+func _tool(k: String) -> void:
+	match k:
+		"rotate":
+			if not held.is_empty():
+				held.r = 1 - int(held.r)
+				_after_held()
+		"stash":
+			_stash()
+		"cancel":
+			_cancel()
+		"done":
+			set_edit(false)
+
+
+func _clear(n: Node) -> void:
+	for c in n.get_children():
+		n.remove_child(c)
+		c.queue_free()
+
+
+func refresh() -> void:
+	var s: Dictionary = Game.save
+	_clear(res)
+	for k in ["scrap", "chip", "core"]:
+		res.add_child(Ui.amount(k, int(s[k]), Ui.IVORY, 20))
+	res.add_child(Ui.label("출격 %d회 중 탈출 %d회" % [s.raids, s.escapes], 15, Ui.STONE))
+	_build_pieces()
+	_draw_held()
+	var sum := Housing.effect_text(Housing.bonus(s.layout))
+	deco_sum.text = "배치 효과  " + (sum if sum != "" else "없음")
+	if edit:
+		_edit_refresh()
+		return
+	_clear(cards)
+	for k in ["bench", "armory", "garden", "store"]:
+		cards.add_child(_card(k))
+	_clear(slots)
+	for i in 2:
+		var b := _tile(["주무기", "보조 무기"][i], Game.guns[s.loadout[i]].name, 20, Ui.IVORY if i == slot else Ui.SLATE, Color(Game.guns[s.loadout[i]].color), 60)
+		b.pressed.connect(_pick_slot.bind(i))
+		slots.add_child(b)
+	_clear(list)
+	for id in Game.GUN_ORDER:
+		var other: bool = s.loadout[1 - slot] == id
+		var ok: bool = Game.unlocked(id) and not other
+		# 고를 수 있는 총은 역할을, 고를 수 없는 총은 이유를 적는다.
+		var why: String = Game.guns[id].role
+		if s.loadout[slot] == id:
+			why = "장착 중"
+		elif other:
+			why = ["보조로 장착", "주무기로 장착"][slot]
+		elif not ok:
+			why = "작업대 %d단계" % int(Game.guns[id].tier)
+		var b := _tile(why, Game.guns[id].name, 17, Ui.IVORY if id == show_id else (Ui.SLATE if ok else Color(Ui.SLATE, 0.4)), Color(Game.guns[id].color) if Game.unlocked(id) else Color(Ui.STONE, 0.4), 52)
+		b.pressed.connect(_pick_gun.bind(id, ok))
+		list.add_child(b)
+	_info()
+
+
+# ---------- 꾸미기 ----------
+
+func _edit_refresh() -> void:
+	var s: Dictionary = Game.save
+	_clear(shop)
+	for id in Game.house.order:
+		shop.add_child(_shop_card(id))
+	_clear(parts_row)
+	parts_row.alignment = BoxContainer.ALIGNMENT_END
+	parts_row.add_child(Ui.label("가져온 부품", 15, Ui.STONE))
+	for k in Game.FOE_ORDER:
+		parts_row.add_child(Ui.tagged("foe_" + k, "%d" % int(s.parts.get(k, 0)), 16, Ui.IVORY if int(s.parts.get(k, 0)) > 0 else Color(Ui.STONE, 0.6), 26))
+	tools.rotate.disabled = held.is_empty()
+	tools.cancel.disabled = held.is_empty()
+	tools.stash.disabled = held.is_empty() or Housing.is_facility(held.id)
+	_hint()
+
+
+func _hint() -> void:
+	var sum := Housing.effect_text(Housing.bonus(Game.save.layout))
+	var t := "배치 효과  " + (sum if sum != "" else "없음")
+	if held.is_empty():
+		t += "\n아래에서 물건을 고르거나, 놓인 물건을 눌러 옮긴다."
+	else:
+		var d := Housing.item(held.id)
+		t = "%s  ·  %d×%d칸" % [d.name, Housing.size_of(held).x, Housing.size_of(held).y]
+		if d.has("near"):
+			var on := Housing.fits(held, others()) and not Housing.partners(held, others()).is_empty()
+			t += "\n" + ("붙었다: " if on else "") + d.desc
+		elif d.has("desc"):
+			t += "\n" + d.desc
+		else:
+			t += "\n시설은 옮길 수만 있다."
+		if not Housing.fits(held, others()):
+			t += "\n여기에는 놓을 수 없다."
+	hint.text = t
+
+
+func _shop_card(id: String) -> Button:
+	var d := Housing.item(id)
+	var s: Dictionary = Game.save
+	var have := int(s.stash.get(id, 0))
+	var can := have > 0 or Housing.can_make(id)
+	var on: bool = not held.is_empty() and held.id == id and moving < 0
+	var b := Ui.button("", Ui.IVORY if on else Ui.SLATE)
+	b.custom_minimum_size = Vector2(216, 0)
+	b.pressed.connect(_take.bind(id))
+	var v := VBoxContainer.new()
+	v.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	v.offset_left = 12
+	v.offset_right = -10
+	v.offset_top = 8
+	v.offset_bottom = -8
+	v.add_theme_constant_override("separation", 3)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(v)
+	var ink := Ui.INK if on else Ui.IVORY
+	var h := HBoxContainer.new()
+	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var n := Ui.label(d.name, 17, ink, true)
+	n.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	h.add_child(n)
+	h.add_child(Ui.label("%d×%d" % [int(d.size[0]), int(d.size[1])], 14, Color(ink, 0.7)))
+	v.add_child(h)
+	var desc := Ui.label(d.desc, 13, Color(ink, 0.75))
+	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	desc.custom_minimum_size = Vector2(190, 52)
+	desc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_child(desc)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(row)
+	if have > 0:
+		row.add_child(Ui.label("보관 %d개 · 바로 놓기" % have, 14, Ui.TEAL if not on else Ui.INK, true))
+	else:
+		var c: Array = d.get("cost", [0, 0, 0])
+		for i in 3:
+			if int(c[i]) > 0:
+				var k: String = ["scrap", "chip", "core"][i]
+				row.add_child(Ui.amount(k, int(c[i]), (ink if s[k] >= c[i] else Ui.VERMILION), 14))
+		var parts: Dictionary = d.get("parts", {})
+		for k in parts:
+			var enough := int(s.parts.get(k, 0)) >= int(parts[k])
+			row.add_child(Ui.tagged("foe_" + k, "%s %d" % [Game.foes[k].name, int(parts[k])], 14, ink if enough else Ui.VERMILION, 20))
+	b.disabled = not can and not on
+	return b
+
+
+## 아래 목록에서 물건을 집는다. 놓는 순간에 재료가 빠진다.
+func _take(id: String) -> void:
+	if not held.is_empty() and held.id == id and moving < 0:
+		_cancel()
+		return
+	_cancel()
+	var p := Housing.free_spot(id, others())
+	if p.is_empty():
+		_say("빈자리가 없다. 먼저 하나를 보관한다.")
+		return
+	held = p
+	held_src = "stash" if int(Game.save.stash.get(id, 0)) > 0 else "make"
+	_after_held()
+
+
+func _pick_at(c: Vector2i) -> void:
+	var i := Housing.at(c, Game.save.layout)
+	if i < 0:
+		return
+	moving = i
+	held = (Game.save.layout[i] as Dictionary).duplicate()
+	held_src = "move"
+	Sfx.play("click")
+	refresh()
+
+
+func _drop() -> bool:
+	if held.is_empty():
+		return false
+	var lay := others()
+	if not Housing.fits(held, lay):
+		Sfx.play("empty")
+		_say("여기에는 놓을 수 없다.")
+		return false
+	var s: Dictionary = Game.save
+	match held_src:
+		"make":
+			if not Housing.can_make(held.id):
+				_say("재료가 모자라다.")
+				return false
+			Housing.spend(held.id)
+		"stash":
+			s.stash[held.id] = int(s.stash.get(held.id, 0)) - 1
+	if moving >= 0:
+		s.layout[moving] = held.duplicate()
+	else:
+		s.layout.append(held.duplicate())
+	held = {}
+	moving = -1
+	held_src = ""
+	Sfx.play("crate")
+	Game.store()
+	refresh()
+	return true
+
+
+func _cancel() -> void:
+	if held.is_empty():
+		return
+	held = {}
+	moving = -1
+	held_src = ""
+	refresh()
+
+
+## 들고 있던 물건을 창고에 넣는다. 다시 꺼내 놓을 때 재료가 들지 않는다.
+func _stash() -> void:
+	if held.is_empty() or Housing.is_facility(held.id):
+		return
+	var s: Dictionary = Game.save
+	if moving >= 0:
+		s.layout.remove_at(moving)
+		s.stash[held.id] = int(s.stash.get(held.id, 0)) + 1
+		Game.store()
+	held = {}
+	moving = -1
+	held_src = ""
+	refresh()
+
+
+func _after_held() -> void:
+	_draw_held()
+	if edit:
+		_edit_refresh()
+
+
+func _say(t: String) -> void:
+	if hint:
+		hint.text = t
+
+
+func _unhandled_input(e: InputEvent) -> void:
+	if not edit:
+		return
+	if e is InputEventMouseMotion and not held.is_empty():
+		_hover(e.position)
+	elif e is InputEventMouseButton and e.pressed:
+		if e.button_index == MOUSE_BUTTON_LEFT:
+			if held.is_empty():
+				var f := floor_at(e.position)
+				_pick_at(Vector2i(floori(f.x), floori(f.y)))
+			else:
+				_hover(e.position)
+				_drop()
+		elif e.button_index == MOUSE_BUTTON_RIGHT:
+			_cancel()
+	elif e is InputEventKey and e.pressed and not e.echo:
+		match e.physical_keycode:
+			KEY_R: _tool("rotate")
+			KEY_ESCAPE: _cancel()
+
+
+## 손가락이나 마우스가 가리키는 곳에 물건의 한가운데가 오도록 맞춘다.
+func _hover(screen: Vector2) -> void:
+	var f := floor_at(screen)
+	var s := Housing.size_of(held)
+	var x := roundi(f.x - s.x * 0.5)
+	var y := roundi(f.y - s.y * 0.5)
+	if x != int(held.x) or y != int(held.y):
+		held.x = x
+		held.y = y
+		_after_held()
+
+
+func _pick_slot(i: int) -> void:
+	slot = i
+	show_id = Game.save.loadout[i]
+	refresh.call_deferred()
+
+
+func _pick_gun(id: String, ok: bool) -> void:
+	show_id = id
+	if ok:
+		Game.save.loadout[slot] = id
+		Game.store()
+	refresh.call_deferred()
+
+
+func _upgrade(k: String) -> void:
+	if Game.build(k):
+		Sfx.play("win")
+		refresh.call_deferred()
+
+
+## 작은 설명 한 줄과 이름 한 줄로 된 버튼. 왼쪽 띠가 총 색이다.
+func _tile(top: String, main_text: String, sz: int, c: Color, tag: Color, high: float) -> Button:
+	var b := Ui.button("", c)
+	Ui.paint(b, c, tag)
+	b.custom_minimum_size.y = high
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var v := VBoxContainer.new()
+	v.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	v.offset_left = 15
+	v.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_theme_constant_override("separation", -2)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var ink := Ui.INK if c == Ui.IVORY else (Ui.IVORY if c.a > 0.5 else Ui.STONE)
+	v.add_child(Ui.label(top, 13, Color(ink, 0.72)))
+	v.add_child(Ui.label(main_text, sz, ink, true))
+	b.add_child(v)
+	return b
+
+
+func _card(k: String) -> PanelContainer:
+	var d: Dictionary = Game.rules.facilities[k]
+	var p := PanelContainer.new()
+	p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	p.add_theme_stylebox_override("panel", Ui.panel(Color(Ui.PLATE, 0.94), 14, 12))
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 4)
+	p.add_child(v)
+	var top := HBoxContainer.new()
+	v.add_child(top)
+	top.add_theme_constant_override("separation", 8)
+	var ic := Ui.icon("home_" + k, 28)
+	if ic:
+		top.add_child(ic)
+	var name_l := Ui.label(d.name, 19, Ui.IVORY, true)
+	name_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(name_l)
+	top.add_child(Gauge.make(float(Game.save[k]) / float(d.max), int(d.max), Ui.IVORY, Vector2(20 * int(d.max), 8)))
+	var off := Housing.discount(k, Game.save.layout)
+	v.add_child(Ui.label(d.desc + ("  · 발전기 -%d%%" % roundi(off * 100) if off > 0.0 else ""), 14, Ui.TEAL if off > 0.0 else Ui.STONE))
+	var cost := Game.cost_of(k)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	row.size_flags_vertical = Control.SIZE_EXPAND | Control.SIZE_SHRINK_CENTER
+	v.add_child(row)
+	for i in cost.size():
+		if cost[i] > 0:
+			var id: String = ["scrap", "chip", "core"][i]
+			# 모자란 재료만 붉게 칠해 무엇을 더 모을지 알려 준다.
+			row.add_child(Ui.amount(id, int(cost[i]), Ui.IVORY if Game.save[id] >= cost[i] else Ui.VERMILION, 16))
+	var can := Game.can_build(k)
+	var b := Ui.button("완성" if cost.is_empty() else ("올리기" if can else "재료 부족"), Ui.MUSTARD, 16)
+	b.disabled = not can
+	b.custom_minimum_size.y = 38
+	b.pressed.connect(_upgrade.bind(k))
+	v.add_child(b)
+	return p
+
+
+func _info() -> void:
+	_clear(info)
+	var d: Dictionary = Game.guns[show_id]
+	var head := HBoxContainer.new()
+	info.add_child(head)
+	head.add_theme_constant_override("separation", 10)
+	head.add_child(Ui.label(d.name, 26, Ui.IVORY, true))
+	head.add_child(Ui.label(d.role, 18, Color(d.color).lightened(0.15)))
+	var pic := Art.tex("ui/gun_" + show_id)
+	if pic:
+		var frame := PanelContainer.new()
+		frame.add_theme_stylebox_override("panel", Ui.panel(Color(Ui.SLATE, 0.55), 14, 6))
+		var q := TextureRect.new()
+		q.texture = pic
+		q.modulate = Ui.IVORY
+		q.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		q.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		q.custom_minimum_size.y = 84
+		frame.add_child(q)
+		info.add_child(frame)
+	var desc := Ui.label(d.desc, 16)
+	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	desc.custom_minimum_size.x = 380
+	info.add_child(desc)
+	var per_sec: float = int(d.pellets) * float(d.rps)
+	for b in [["화력", float(d.dmg) * per_sec / 120.0, "power"], ["장갑 파괴", float(d.plate) * per_sec / 120.0, "plate"], ["약점 배율", (float(d.core) - 1.0) / 1.6, "core"], ["사거리", float(d.range) / 30.0, "range"], ["기동", (float(d.move) - 0.6) / 0.4, "move"], ["소음", float(d.noise) / 34.0, "noise"]]:
+		var h := HBoxContainer.new()
+		var l := Ui.tagged("home_" + b[2], b[0], 15, Ui.STONE, 18)
+		l.custom_minimum_size.x = 98
+		h.add_child(l)
+		# 칸 단위로 끊어 총끼리 눈으로 바로 견준다.
+		var v := clampf(roundf(b[1] * 12.0) / 12.0, 1.0 / 12.0, 1.0)
+		h.add_child(Gauge.make(v, 12, Ui.VERMILION if b[0] == "소음" else Ui.IVORY, Vector2(284, 10)))
+		info.add_child(h)
+	info.add_child(_match("잘 푸는 적", d.good, Ui.GREEN))
+	info.add_child(_match("고전하는 적", d.bad, Ui.VERMILION))
+
+
+func _match(t: String, ids: Array, c: Color) -> HBoxContainer:
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 14)
+	var l := Ui.label(t, 15, Ui.STONE)
+	l.custom_minimum_size.x = 88
+	h.add_child(l)
+	for k in ids:
+		h.add_child(Ui.tagged("foe_" + k, Game.foes[k].name, 17, c, 30))
+	return h
+
+
+func _show_result() -> void:
+	var ok: bool = result.ok
+	var tone := Ui.GREEN if ok else Ui.RED
+	var p := PanelContainer.new()
+	var box := Ui.panel(Color(Ui.PLATE, 0.98), 22, 26)
+	box.border_width_top = 8
+	box.border_color = tone
+	p.add_theme_stylebox_override("panel", box)
+	var v := VBoxContainer.new()
+	v.custom_minimum_size.x = 400
+	v.add_theme_constant_override("separation", 10)
+	p.add_child(v)
+	v.add_child(Ui.label("탈출 성공" if ok else "돌아오지 못했다", 36, tone, true))
+	var sec := int(result.time)
+	v.add_child(Ui.label("%d분 %02d초%s" % [sec / 60, sec % 60, " · " + result.way if ok else ""], 17, Ui.STONE))
+	var b: Dictionary = result.bag
+	var got := HBoxContainer.new()
+	got.add_theme_constant_override("separation", 22)
+	got.add_child(Ui.label("챙긴 것" if ok else "잃은 것", 17, Ui.STONE))
+	for k in ["scrap", "chip", "core"]:
+		got.add_child(Ui.amount(k, int(b[k]), Ui.IVORY if ok else Color(Ui.IVORY, 0.6), 22))
+	v.add_child(got)
+	var down := HFlowContainer.new()
+	down.custom_minimum_size.x = 400
+	down.add_theme_constant_override("h_separation", 16)
+	for id in Game.FOE_ORDER:
+		if result.kills.has(id):
+			down.add_child(Ui.tagged("foe_" + id, "%s %d" % [Game.foes[id].name, result.kills[id]], 16, Ui.IVORY, 32))
+	if down.get_child_count() > 0:
+		# 탈출하면 해체한 기계의 부품이 꾸미기 재료로 남는다. 죽으면 같이 잃는다.
+		v.add_child(Ui.label("해체한 기계 · 부품을 거점으로 가져왔다" if ok else "해체한 기계 · 부품도 잃었다", 16, Ui.TEAL if ok else Ui.STONE))
+		v.add_child(down)
+	else:
+		down.free()
+	var h: Dictionary = result.hits
+	var n: int = h.core + h.plate + h.body
+	if n > 0:
+		var r := HBoxContainer.new()
+		r.add_theme_constant_override("separation", 12)
+		r.add_child(Ui.label("약점 명중", 16))
+		r.add_child(Gauge.make(float(h.core) / n, 10, Ui.TEAL, Vector2(220, 10)))
+		r.add_child(Ui.label("%d%%" % roundi(100.0 * h.core / n), 18, Ui.TEAL, true))
+		v.add_child(r)
+	var c := Ui.button("확인", Ui.MUSTARD, 22)
+	c.custom_minimum_size.y = 54
+	c.pressed.connect(p.queue_free)
+	v.add_child(c)
+	ui.add_child(p)
+	p.reset_size()
+	var view := get_viewport().get_visible_rect().size
+	p.position = Vector2((view.x - SIDE - p.size.x) / 2, (view.y - p.size.y) / 2 - 40)
