@@ -36,8 +36,8 @@ def plate(body, outline, bottom, top, color):
 
 def rim(body, outline, radius, light):
     # 빛띠는 바깥 경사면과 안쪽 턱 사이의 홈에 끼운다.
-    profile = [(0, .04), (0, .065), (.055, .12), (.13, .12),
-               (.13, .105), (.25, .105), (.25, .12), (.34, .12), (.39, .07), (.39, .025)]
+    profile = [(0, .04), (0, .065), (.055, .12), (.115, .12),
+               (.115, .105), (.265, .105), (.265, .12), (.34, .12), (.39, .07), (.39, .025)]
     colors = [GRAPHITE, SHELL_D, GRAPHITE, INK, light, INK, GRAPHITE, SHELL_D, INK]
     for (d0, y0), (d1, y1), color in zip(profile, profile[1:], colors):
         outer, inner = outline(radius-d0), outline(radius-d1)

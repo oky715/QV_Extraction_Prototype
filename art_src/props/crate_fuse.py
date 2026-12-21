@@ -1,4 +1,4 @@
-"""퓨즈 운송함. 뚜껑 도장은 열어도 남고 잠금등만 꺼진다."""
+"""퓨즈 운송함. 열어도 뚜껑 도장은 남고 잠금등과 윗면 표시등은 함께 꺼진다."""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import bmesh
@@ -30,6 +30,10 @@ for face in bm.faces:
 bm.to_mesh(shell.data)
 bm.free()
 
+# 잠금장치가 가려지는 각도에서도 보이도록 뚜껑에 퓨즈 확인창을 낸다.
+# 열릴 때 검은 창틀은 뚜껑을 따라가고 두 광원은 Lamp와 함께 숨는다.
+box(lid, (.30, .05, .16), (.17, .708, .13), GRAPHITE, bevel=.015)
 lamp = node("Lamp", (0, .5, .4))
 box(lamp, (.26, .10, .06), (0, .5, .4), VIOLET, glow=.85, bevel=.015)
+box(lamp, (.18, .05, .08), (.17, .715, .13), VIOLET, glow=.85, bevel=.012)
 export("props/crate_fuse")

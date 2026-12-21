@@ -1,9 +1,11 @@
 {
-  "player": {"hp": 100, "speed": 4.6, "run": 1.28, "radius": 0.45, "dash_speed": 12.5, "dash_time": 0.3, "dash_cd": 1.5, "heal": 45, "heal_time": 1.5, "medkits": 2, "bag": 20,
+  "player": {"hp": 100, "speed": 4.6, "run": 1.28, "radius": 0.45, "roll_dist": 3.6, "roll_time": 0.45, "roll_guard": 0.3, "dash_cd": 1.5, "heal": 45, "heal_time": 1.5, "medkits": 2, "bag": 20,
     "noise_walk": 3, "noise_run": 8, "sight": 24},
-  "raid": {"time": 300, "shooters_max": 2, "falloff_start": 0.5, "falloff_end": 0.5, "run_dodge_spread": 2.2, "offscreen_delay": 0.6,
+  "raid": {"time": 300, "exit_min": 70, "shooters_max": 2, "falloff_start": 0.5, "falloff_end": 0.5, "run_dodge_spread": 2.2, "offscreen_delay": 0.6,
     "wall_muffle": 0.55, "alarm_decay": 1.0, "alarm_quiet": 4.0, "alarm_steps": [40, 70, 100],
     "waves": [{}, {"tick": 3}, {"sentry": 2}], "lift_wave": {"tick": 3}},
+  "raiders": {"count": 2, "delay": [15, 40], "guns": ["swarm", "longpole", "sparrow", "hammer", "longpole", "swarm", "spark", "awl"]},
+  "ai": {"lose": 3.0, "step_hear": 4.0, "search_time": 12.0, "search_r": 6.0, "search_notice": 2.0, "roam_min": 10.0, "roam_max": 22.0, "roam_clear": 12.0},
   "extract": {"lift": {"name": "화물 승강기", "time": 14, "noise": 40, "need": ""}, "drain": {"name": "배수로", "time": 4, "noise": 0, "need": "fuse"}},
   "loot": {"scrap": {"name": "고철", "w": 1.0}, "chip": {"name": "회로", "w": 0.5}, "core": {"name": "동력 코어", "w": 4.0}, "fuse": {"name": "퓨즈", "w": 1.0}},
   "facilities": {

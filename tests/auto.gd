@@ -20,9 +20,14 @@ func _ready() -> void:
 		"ttk": _ttk()
 		"bot": await _bot(int(args[1]) if args.size() > 1 else 10)
 		"pace": await _pace(int(args[1]) if args.size() > 1 else 12)
+		"stand": await _stand()
+		"duel": await _duel()
 		"touch": await _touch()
 		"shots": await _shots(args[1] if args.size() > 1 else "user://")
 		"models": await _models(args[1] if args.size() > 1 else "user://")
+	# 미뤄 둔 화면 갱신을 끝낸 뒤에 끈다. 끄는 도중에 화면을 만들면 엔진이 멈춘다.
+	await get_tree().process_frame
+	await get_tree().process_frame
 	get_tree().quit(1 if fails > 0 else 0)
 
 
@@ -51,8 +56,32 @@ func fresh(mode: String) -> World:
 func _test() -> void:
 	var w := fresh("raid")
 	var g := w.grid
-	ok(g.w == 50 and g.h == 34, "지도 크기 %dx%d" % [g.w, g.h])
-	ok(g.find("P").size() == 1 and g.find("X").size() == 1 and g.find("F").size() == 1, "시작, 보스, 퓨즈는 하나씩")
+	ok(g.w == 80 and g.h == 50, "지도 크기 %dx%d" % [g.w, g.h])
+	ok(g.find("P").size() >= 3, "시작점은 셋 이상")
+	# 다른 레이더(AI)는 플레이어가 고르지 않은 시작점에서 들어온다.
+	ok(w.raider_queue.size() == int(Game.rules.raiders.count), "레이더 대기 %d" % w.raider_queue.size())
+	for q in w.raider_queue:
+		ok(q.p != w.player.pos, "레이더는 다른 시작점에서")
+	ok(g.find("X").size() == 1 and g.find("F").size() == 1, "보스, 퓨즈는 하나씩")
+	ok(w.exit_spots("A").size() >= 3 and w.exit_spots("B").size() >= 2, "탈출구 후보 여럿")
+	# 판마다 승강기 하나, 배수로 하나가 열리고, 시작점에서 충분히 멀다.
+	ok(w.exits.size() == 2 and w.exits[0].id == "lift" and w.exits[1].id == "drain", "열린 탈출구는 승강기 하나, 배수로 하나")
+	for x in w.exits:
+		ok(g.path_len(w.player.pos, x.p) >= float(Game.rules.raid.exit_min), "열린 탈출구가 시작점에서 멀다 %s %.0fm" % [x.id, g.path_len(w.player.pos, x.p)])
+	for sp in g.find("P"):
+		for ch in ["A", "B"]:
+			var far := w.exit_spots(ch).filter(func(c): return g.path_len(sp, c) >= float(Game.rules.raid.exit_min))
+			ok(not far.is_empty(), "시작점 %s에서 열 수 있는 %s" % [g.cell(sp), ch])
+		for e in w.enemies:
+			ok(e.pos.distance_to(sp) > 12.0 or not g.los(e.pos, sp), "시작점 %s에서 바로 보이는 적 %s" % [g.cell(sp), e.kind])
+	var starts_seen := {}
+	for i in 12:
+		seed(40 + i)
+		var w2 := fresh("raid")
+		starts_seen[w2.player.pos] = true
+		w2.queue_free()
+	ok(starts_seen.size() >= 2, "판마다 시작점이 바뀐다 (%d곳)" % starts_seen.size())
+	ok(w.crates.filter(func(c): return c.rich).size() >= 4, "좋은 상자")
 	for c in w.crates:
 		ok(g.path_len(w.player.pos, c.p) < INF, "상자까지 길 없음 %s" % g.cell(c.p))
 	for x in w.exits:
@@ -70,6 +99,32 @@ func _test() -> void:
 		if g.at(g.cell(p)) != 0:
 			ok(false, "벽 관통")
 			break
+
+	# 구르기는 정해진 거리를 가고, 앞부분에만 맞지 않는다
+	var rp: Player = w.player
+	var RP: Dictionary = Game.rules.player
+	var roll_dirs := [Vector2.RIGHT, Vector2.LEFT, Vector2.UP, Vector2.DOWN].filter(func(d): return g.ray(rp.pos, d, RP.roll_dist + 1.0) >= RP.roll_dist + 1.0)
+	ok(not roll_dirs.is_empty(), "구르기 시험할 빈 곳")
+	if not roll_dirs.is_empty():
+		var roll_p0 := rp.pos
+		rp.cmd.move = roll_dirs[0]
+		rp.cmd.dash = true
+		rp.tick(DT)
+		rp.cmd.move = Vector2.ZERO
+		var roll_t := DT
+		var roll_guard_ok := true
+		while rp.dash_t > 0.0:
+			if absf(roll_t - float(RP.roll_guard)) > DT * 1.5 and (roll_t < float(RP.roll_guard)) != rp.guarded():
+				roll_guard_ok = false
+			rp.tick(DT)
+			roll_t += DT
+		var roll_d := rp.pos.distance_to(roll_p0)
+		ok(near(roll_d, RP.roll_dist, 0.2), "구르기 거리 %.2f" % roll_d)
+		ok(near(roll_t, RP.roll_time, DT * 2), "구르기 시간 %.2f" % roll_t)
+		ok(roll_guard_ok, "구르기 무적은 앞 %.2f초만" % RP.roll_guard)
+		ok(not rp.guarded() and rp.dash_cd > 0.0, "구르기 뒤 재사용 대기")
+		rp.pos = roll_p0
+		rp.dash_cd = 0.0
 
 	# 총기
 	for id in Game.GUN_ORDER:
@@ -193,6 +248,7 @@ func _test() -> void:
 	ok(near(open[0], 1.7, 0.05) and open[1] < 0.8 and near(open[2], 1.7, 0.05), "수리공 냉각 %s" % [open])
 
 	_test_parts()
+	_test_lose()
 
 	# 동시 사격 제한
 	w = fresh("range")
@@ -238,52 +294,160 @@ func _test() -> void:
 		ok(not Game.build(f), f + " 한도 초과 건설")
 	for id in Game.GUN_ORDER:
 		ok(Game.unlocked(id), id + " 해금")
+	_raider_checks()
 	_test_housing()
 	print("검사 %d개, 실패 %d개" % [checks, fails])
 
 
 ## 거점 격자: 칸 검사, 붙였을 때의 효과, 재료와 부품, 저장 복구.
+## 적이 플레이어를 놓치면 마지막으로 본 곳을 뒤지고, 시간이 지나면 다른 구역으로 옮겨 순찰한다.
+func _test_lose() -> void:
+	var w := fresh("raid")
+	var g := w.grid
+	for e in w.enemies.duplicate():
+		e._die(true)
+	w.enemies.clear()
+	w.player.god = true
+	var start := w.player.pos
+	# 플레이어 옆 4~6 m의 빈 칸에 파수병을 둔다.
+	var near_c := Vector2.ZERO
+	var far_c := Vector2.ZERO
+	for y in g.h:
+		for x in g.w:
+			var c := (Vector2(x, y) + Vector2(0.5, 0.5)) * Grid.CELL
+			if g.at(Vector2i(x, y)) != 0:
+				continue
+			var dd := c.distance_to(start)
+			if near_c == Vector2.ZERO and dd > 4.0 and dd < 6.0 and g.los(c, start):
+				near_c = c
+			if far_c == Vector2.ZERO and dd > 34.0 and not g.los(c, start) and g.path_len(start, c) < INF:
+				far_c = c
+	ok(near_c != Vector2.ZERO and far_c != Vector2.ZERO, "놓침 검사 자리 찾기")
+	var s := w.spawn("sentry", near_c)
+	var home0 := s.home
+	s.face = near_c.direction_to(start)
+	s.alert(start)
+	ok(s.state == Enemy.S.COMBAT, "발견하면 전투")
+	# 플레이어가 멀리 숨는다. 가만히 있으니 발소리도 없다.
+	w.player.pos = far_c
+	var seen_search := false
+	var closest := INF
+	var t := 0.0
+	while t < 40.0 and not (seen_search and s.state == Enemy.S.PATROL):
+		w._physics_process(DT)
+		t += DT
+		closest = minf(closest, s.pos.distance_to(far_c))
+		if s.state == Enemy.S.SEARCH:
+			seen_search = true
+	ok(seen_search, "놓치면 수색으로 바뀐다")
+	ok(s.state == Enemy.S.PATROL, "수색이 끝나면 순찰로 돌아간다 (%.0f초)" % t)
+	ok(closest > 12.0, "숨은 곳을 모르고 곧장 오지 않는다 (가장 가까이 %.1f m)" % closest)
+	ok(s.home.distance_to(home0) > 5.0, "다른 구역으로 옮겨 순찰한다")
+	ok(s.home.distance_to(far_c) >= float(Game.rules.ai.roam_clear) - 0.01, "새 순찰 구역은 플레이어에게서 떨어져 있다")
+	# 수색 중 발소리는 그쪽을 뒤지게 할 뿐, 바로 전투로 돌아가지 않는다.
+	s._enter(Enemy.S.SEARCH)
+	s.hear(s.pos + Vector2(8, 0), 10.0, false)
+	ok(s.state == Enemy.S.SEARCH and s.patrol_to.distance_to(s.pos + Vector2(8, 0)) < 3.0, "수색 중 발소리는 그쪽을 뒤진다")
+	# 전투 중 시야를 잃으면 먼 발소리로는 위치를 갱신하지 않는다.
+	s.alert(start)
+	s.sees = false
+	var ls := s.last_seen
+	s.hear(s.pos + Vector2(9, 0), 12.0, false)
+	ok(s.last_seen == ls, "전투 중 먼 발소리는 위치를 알려 주지 않는다")
+	s.hear(s.pos + Vector2(9, 0), 30.0, true)
+	ok(s.last_seen.distance_to(s.pos + Vector2(9, 0)) < 0.01, "총성은 위치를 알려 준다")
+
+
 func _test_housing() -> void:
 	var s: Dictionary = Game.save
-	s.merge({"scrap": 200, "chip": 30, "core": 5, "bench": 0, "armory": 0, "garden": 0, "store": 0, "stash": {}, "parts": {}, "layout": Housing.repair([])}, true)
+	s.merge({"scrap": 200, "chip": 30, "core": 5, "bench": 0, "armory": 0, "garden": 0, "store": 0, "stash": {}, "parts": {}, "season": 0, "layout": Housing.repair([])}, true)
 	var lay: Array = s.layout
+	ok(Game.house.grid[0] == 16 and Game.house.grid[1] == 16, "마당 16x16칸")
 	ok(lay.size() == 4, "시작 배치는 시설 넷 %d" % lay.size())
 	for p in lay:
 		ok(Housing.fits(p, lay.filter(func(q): return q != p)), "시작 배치 겹침 " + p.id)
-	ok(not Housing.fits({"id": "sandbag", "x": 5, "y": 5, "r": 0}, lay), "난로 위에는 못 놓음")
-	ok(not Housing.fits({"id": "sandbag", "x": 12, "y": 0, "r": 0}, lay), "격자 밖에는 못 놓음")
+	ok(not Housing.fits({"id": "sandbag", "x": 7, "y": 7, "r": 0}, lay), "난로 위에는 못 놓음")
+	ok(not Housing.fits({"id": "sandbag", "x": 16, "y": 0, "r": 0}, lay), "격자 밖에는 못 놓음")
 	ok(not Housing.fits({"id": "sandbag", "x": 2, "y": 2, "r": 0}, lay), "시설 위에는 못 놓음")
 	ok(Housing.size_of({"id": "shelf", "x": 0, "y": 0, "r": 1}) == Vector2i(2, 1), "돌리면 가로세로가 바뀜")
-	# 창고는 (8,8)~(10,10). 왼쪽 (7,8)에 세운 선반은 붙고, (6,8)은 떨어진다.
+	# 모양: ㄱ자는 네 방향이 모두 다르고, 네 번 돌리면 제자리다.
+	ok(Housing.turned("shelf_l", 0) == [Vector2i(0, 0), Vector2i(1, 0), Vector2i(1, 1)], "ㄱ자 선반 모양")
+	ok(Housing.turned("crane_t", 4) == Housing.turned("crane_t", 0), "네 번 돌리면 제자리")
+	var seen := {}
+	for r in 4:
+		var t := Housing.turned("crane_t", r)
+		t.sort()
+		seen[str(t)] = true
+		ok(t.size() == 4, "ㅗ자는 언제나 네 칸")
+	ok(seen.size() == 4, "ㅗ자의 네 방향은 모두 다름 %d" % seen.size())
+	ok(Housing.size_of({"id": "shelf_i", "x": 0, "y": 0, "r": 1}) == Vector2i(1, 3), "ㅡ자를 돌리면 세로 세 칸")
+	ok(not Housing.fits({"id": "shelf_i", "x": 14, "y": 0, "r": 0}, lay), "모양 일부가 격자 밖이면 못 놓음")
+	ok(not Housing.touching({"id": "shelf_l", "x": 9, "y": 10, "r": 0}, {"id": "store", "x": 12, "y": 12, "r": 0}), "ㄱ자의 빈 모서리는 닿은 것이 아님")
+	# 창고는 (12,12)~(14,14). 왼쪽 (11,12)에 세운 선반은 붙고, (10,12)는 떨어진다.
 	var hp0 := Game.max_hp()
 	var bag0 := Game.bag()
-	lay.append({"id": "shelf", "x": 6, "y": 8, "r": 0})
+	lay.append({"id": "shelf", "x": 10, "y": 12, "r": 0})
 	ok(Game.bag() == bag0, "떨어진 선반은 효과 없음")
-	lay[4].x = 7
+	lay[4].x = 11
 	ok(near(Game.bag(), bag0 + 2.0), "창고에 붙은 선반 가방 +2: %.0f" % (Game.bag() - bag0))
-	ok(not Housing.touching({"id": "sandbag", "x": 7, "y": 7, "r": 0}, {"id": "store", "x": 8, "y": 8, "r": 0}), "모서리만 닿으면 안 붙음")
-	for y in [10, 11]:
-		lay.append({"id": "shelf", "x": 7 if y == 10 else 8, "y": y if y == 10 else 11, "r": 0 if y == 10 else 1})
-	lay.append({"id": "shelf", "x": 11, "y": 8, "r": 0})
-	ok(near(Game.bag(), bag0 + 6.0), "선반은 세 개까지만: %.0f" % (Game.bag() - bag0))
+	ok(not Housing.touching({"id": "sandbag", "x": 11, "y": 11, "r": 0}, {"id": "store", "x": 12, "y": 12, "r": 0}), "모서리만 닿으면 안 붙음")
+	lay.append({"id": "shelf", "x": 11, "y": 14, "r": 0})
+	lay.append({"id": "shelf_l", "x": 12, "y": 10, "r": 0})
+	lay.append({"id": "shelf", "x": 15, "y": 12, "r": 0})
+	ok(near(Game.bag(), bag0 + 6.0), "모양이 달라도 선반은 세 개까지만: %.0f" % (Game.bag() - bag0))
 	# 크레인은 부품이 있어야 만든다
 	ok(not Housing.can_make("crane"), "수리공 부품 없이 크레인 불가")
-	Game.bring_parts({"mender": 2, "sorter": 1, "tick": 4})
+	Game.bring_parts({"mender": 2, "sorter": 2, "tick": 4, "bulwark": 1})
 	ok(Housing.can_make("crane"), "수리공 부품으로 크레인")
 	var sc: int = s.scrap
 	Housing.spend("crane")
 	ok(s.scrap == sc - 8 and int(s.parts.mender) == 1, "크레인 재료 소모")
-	lay.append({"id": "crane", "x": 8, "y": 4, "r": 0})
+	lay.append({"id": "crane", "x": 12, "y": 4, "r": 0})
 	ok(near(Game.max_hp(), hp0 + 10.0), "정비소에 붙은 크레인 체력 +10")
 	# 발전기는 붙은 시설의 고철 비용을 줄인다
 	var c0: int = Game.cost_of("bench")[0]
 	lay.append({"id": "dynamo", "x": 4, "y": 1, "r": 0})
 	ok(Game.cost_of("bench")[0] == int(ceilf(c0 * 0.75)), "발전기 할인 %d → %d" % [c0, Game.cost_of("bench")[0]])
 	ok(Game.cost_of("armory")[0] == int(Game.rules.facilities.armory.cost[0][0]), "떨어진 시설은 할인 없음")
+
+	# 시즌 1 배관: 발전기에서 정비소까지 배관을 이으면 정비소도 할인된다
+	var base := Housing.repair([])
+	var net := base.duplicate()
+	net.append({"id": "dynamo", "x": 4, "y": 1, "r": 0})
+	net.append({"id": "pipe_i", "x": 6, "y": 2, "r": 0})
+	ok(Housing.discount("armory", net) == 0.0, "배관이 끊겨 있으면 정비소 할인 없음")
+	net.append({"id": "pipe_i", "x": 9, "y": 2, "r": 0})
+	ok(near(Housing.discount("armory", net), 0.25), "배관으로 이어진 정비소 할인")
+	s.season = 1
+	ok(Housing.discount("armory", net) == 0.0, "배관 시즌이 아니면 배관은 잇지 않음")
+	# 시즌 2 과부하: 발전기에 닿은 선반은 두 배
+	var ov := base.duplicate()
+	ov.append({"id": "dynamo", "x": 10, "y": 12, "r": 0})
+	ov.append({"id": "shelf", "x": 11, "y": 14, "r": 0})
+	ok(near(Housing.bonus(ov).bag, 4.0), "과부하 시즌: 발전기에 닿은 선반 가방 +4")
+	s.season = 0
+	ok(near(Housing.bonus(ov).bag, 2.0), "같은 배치도 시즌 1에는 가방 +2")
+	# 시즌 3 정리 정돈: 같은 무리끼리 붙으면 1.5배
+	var cl := base.duplicate()
+	cl.append({"id": "shelf", "x": 11, "y": 12, "r": 0})
+	cl.append({"id": "shelf", "x": 11, "y": 14, "r": 0})
+	s.season = 2
+	ok(near(Housing.bonus(cl).bag, 6.0), "정리 정돈 시즌: 붙은 선반 둘 가방 +6")
+	s.season = 0
+	ok(near(Housing.bonus(cl).bag, 4.0), "같은 배치도 시즌 1에는 가방 +4")
+	# 시즌마다 만들 수 있는 모양이 다르다. 장식은 언제나 된다.
+	ok(not Housing.can_make("shelf_l") and Housing.can_make("pipe_i"), "시즌 1: ㄱ자 선반은 못 만들고 배관은 됨")
+	s.season = 1
+	ok(Housing.can_make("shelf_l") and not Housing.can_make("pipe_i"), "시즌 2: ㄱ자 선반은 되고 배관은 안 됨")
+	ok(Housing.can_make("sandbag"), "장식은 시즌과 상관없음")
+	s.season = 0
+	# 놓기 전에 효과 변화를 알려 준다
+	ok(Housing.gain({"id": "shelf", "x": 11, "y": 12, "r": 0}, base) == "가방 +2", "놓기 전 효과 미리보기: " + Housing.gain({"id": "shelf", "x": 11, "y": 12, "r": 0}, base))
+	ok(Housing.gain({"id": "dynamo", "x": 4, "y": 1, "r": 0}, base).contains("작업대 올리기 고철 -25%"), "발전기 미리보기")
 	# 깨진 저장은 고쳐진다
 	var bad := Housing.repair([{"id": "bench", "x": 1, "y": 1, "r": 0}, {"id": "lamp", "x": 2, "y": 2, "r": 0}, {"id": "nope", "x": 0, "y": 0}, "x"])
 	ok(bad.size() == 4 and Housing.placed("lamp", bad) == 0, "겹친 물건과 모르는 물건은 빠지고 시설은 채워짐")
-	# 화면: 꾸미기에서 집고 놓고 보관한다
+	# 화면: 꾸미기에서 집고 돌리고 놓고 보관한다
 	s.layout = Housing.repair([])
 	var h: Home = main.home({})
 	h.set_edit(true)
@@ -304,15 +468,25 @@ func _test_housing() -> void:
 	h.held.y = 0
 	sc = s.scrap
 	ok(h._drop() and s.scrap == sc and int(s.stash.sandbag) == 0, "보관품은 재료 없이 놓기")
+	h._take("pipe_l")
+	for k in 4:
+		h._tool("rotate")
+	ok(int(h.held.r) == 0, "돌리기 네 번이면 제자리")
+	h._tool("rotate")
+	ok(int(h.held.r) == 1, "돌리기는 90도씩")
+	h._cancel()
 	h._pick_at(Vector2i(2, 2))
 	ok(h.held.id == "bench", "시설 집기")
 	h._stash()
 	ok(Housing.placed("bench", s.layout) == 1, "시설은 보관되지 않음")
-	h.held.x = 5
-	h.held.y = 4
+	h.held.x = 6
+	h.held.y = 6
 	ok(not h._drop(), "겹치는 곳에 시설 못 놓음")
 	h._cancel()
 	ok(Housing.placed("bench", s.layout) == 1 and h.held.is_empty(), "취소하면 제자리")
+	h._next_season()
+	ok(int(s.season) == 1 and s.layout.size() == 5, "시즌을 넘겨도 배치는 그대로")
+	s.season = 0
 	h.set_edit(false)
 
 
@@ -464,6 +638,165 @@ func _bot(n: int) -> void:
 		print("    받은 피해 ", sum.hurt)
 		all.append({"set": s, "patient": patient, "shots_per_kill": float(sum.shots) / maxi(1, sum.kills), "hurt": sum.hurt, "win": win, "n": n, "t": sum.t / n, "alarm": float(sum.alarm) / n, "core": float(sum.core) / maxi(1, sum.hits), "scrap": float(sum.scrap) / maxi(1, win)})
 	FileAccess.open("res://tests/bot.json", FileAccess.WRITE).store_string(JSON.stringify(all, " "))
+
+
+## 적이 얼마나 위협적인가. 플레이어가 쏘지 않고 가만히 서 있거나 옆으로 걷기만 할 때
+## 체력 100을 잃기까지 몇 초가 걸리는지 잰다(구급낭은 쓰지 않는다). 60초를 넘기면 60으로 적는다.
+## 레이더(사람 AI)의 위협도와, 총마다 레이더를 쓰러뜨리는 데 드는 이론 시간.
+func _raider_checks() -> void:
+	var w := fresh("raid")
+	for e in w.enemies.duplicate():
+		e._die(true)
+	w.enemies.clear()
+	w.raider_queue.clear()
+	var c := w.player.pos
+	var r := w.spawn_raider(c + Vector2(30, 0), "swarm")
+	ok(r is Raider and r.gun.id == "swarm" and r.callsign != "", "레이더 생성")
+	ok(w.raiders().size() == 1, "레이더 목록")
+	# 대인 배율: 같은 탄이라도 사람에게는 총마다 다르게 들어간다.
+	var hp0 := r.hp
+	r.take(Gun.new("sparrow").hit_data(), Vector2.RIGHT)
+	var a := hp0 - r.hp
+	hp0 = r.hp
+	r.dash_t = 0.0
+	r.take(Gun.new("spark").hit_data(), Vector2.RIGHT)
+	var b := hp0 - r.hp
+	ok(near(a, 16.0 * 1.3, 0.1) and near(b, 7.0 * 0.4, 0.1), "대인 배율 %.1f %.1f" % [a, b])
+	# 쓰러지면 가방이 상자로 남고, 열면 플레이어 가방으로 들어온다.
+	r.bag = {"scrap": 5, "chip": 2, "core": 1}
+	var n := w.crates.size()
+	r.dash_t = 0.0
+	r.take({"dmg": 999.0}, Vector2.RIGHT)
+	ok(r.state == Enemy.S.DEAD and w.crates.size() == n + 1 and w.crates[-1].get("bag", false), "레이더 가방 떨어짐")
+	ok(int(w.kills.get("raider", 0)) == 1 and w.raider_log.down == 1, "레이더 처치 기록")
+	var before: int = w.player.bag.scrap
+	w._open(w.crates[-1])
+	ok(w.player.bag.scrap == before + 7 and w.player.bag.core >= 1, "가방 줍기 %d" % (w.player.bag.scrap - before))
+	# 기계는 레이더도 침입자로 본다. 파수병과 레이더를 마주 세우면 서로 쏜다.
+	var w2 := fresh("raid")
+	for e in w2.enemies.duplicate():
+		e._die(true)
+	w2.enemies.clear()
+	w2.raider_queue.clear()
+	var far := w2.player.pos + Vector2(40, 0)
+	var spots: Array = []
+	for y in w2.grid.h:
+		for x in w2.grid.w:
+			var q := w2.grid.center(Vector2i(x, y))
+			if w2.grid.at(Vector2i(x, y)) == 0 and q.distance_to(w2.player.pos) > 40.0:
+				var q2 := q + Vector2(9, 0)
+				if w2.grid.at(w2.grid.cell(q2)) == 0 and w2.grid.los(q, q2):
+					spots.append(q)
+		if spots.size() > 0:
+			break
+	ok(spots.size() > 0, "맞대결 자리")
+	if spots.size() > 0:
+		var p0: Vector2 = spots[0]
+		var s := w2.spawn("sentry", p0)
+		var r2 := w2.spawn_raider(p0 + Vector2(9, 0), "longpole")
+		s.face = Vector2.RIGHT
+		r2.face = Vector2.LEFT
+		w2.player.god = true
+		for i in int(20.0 / DT):
+			w2._physics_process(DT)
+		ok(s.target() == r2 or s.state == Enemy.S.DEAD, "파수병이 레이더를 상대")
+		ok(r2.hp < float(r2.d.hp) or r2.state == Enemy.S.DEAD, "파수병 탄이 레이더에게 맞음")
+		ok(s.hp < float(s.d.hp) or s.state == Enemy.S.DEAD, "레이더 탄이 파수병에게 맞음")
+	# 레이더는 상자를 열고, 시간이 되면 탈출구로 간다.
+	var w3 := fresh("raid")
+	for e in w3.enemies.duplicate():
+		e._die(true)
+	w3.enemies.clear()
+	w3.raider_queue.clear()
+	w3.player.god = true
+	w3.player.pos = Vector2(-50, -50)
+	var r3 := w3.spawn_raider(w3.grid.find("P")[1], "sparrow")
+	r3.want = 2
+	var t := 0.0
+	while t < 200.0 and not r3.gone and r3.state != Enemy.S.DEAD:
+		w3._physics_process(DT)
+		t += DT
+	ok(r3.opened >= 2, "레이더가 상자를 엶 %d" % r3.opened)
+	ok(r3.gone and w3.raider_log.out == 1, "레이더가 탈출 %.0f초" % t)
+
+
+func _duel() -> void:
+	var out := {"raider": [], "player": []}
+	for gid in ["swarm", "sparrow", "longpole", "hammer", "spark", "awl"]:
+		var row := {"gun": gid}
+		for how in ["stand", "strafe"]:
+			var sum := 0.0
+			var dead := 0
+			for i in 6:
+				seed(700 + i)
+				var w := fresh("range")
+				for e in w.enemies.duplicate():
+					e._die(true)
+				w.enemies.clear()
+				var pl := w.player
+				pl.god = false
+				var c := pl.pos
+				var r := w.spawn_raider(c + Vector2.UP * 10.0, gid)
+				r.face = r.pos.direction_to(c)
+				var t := 0.0
+				while t < 40.0 and not pl.dead:
+					pl.cmd.fire = false
+					pl.cmd.move = Vector2.ZERO if how == "stand" else Vector2(1, 0).rotated(t * 0.9) * 0.6
+					w._physics_process(DT)
+					t += DT
+				sum += t
+				dead += 1 if pl.dead else 0
+			row[how] = snappedf(sum / 6.0, 0.1)
+		print("레이더(%s)\t가만히 %.1f초\t걷기 %.1f초" % [Game.guns[gid].name, row.stand, row.strafe])
+		out.raider.append(row)
+		await get_tree().process_frame
+	var hp: float = Game.foes.raider.hp
+	for gid in Game.guns:
+		var g: Dictionary = Game.guns[gid]
+		var per: float = float(g.dmg) * float(g.bio) * float(g.pellets)
+		var hits := ceili(hp / per)
+		var t: float = float(hits - 1) / float(g.rps) + float(g.get("charge", 0.0)) * hits
+		print("%s(%s)\t대인 배율 %.2f\t한 발 %.1f\t%d발\t최소 %.2f초" % [g.name, g["class"], float(g.bio), per, hits, t])
+		out.player.append({"gun": gid, "class": g["class"], "bio": g.bio, "hits": hits, "t": snappedf(t, 0.01)})
+	FileAccess.open("res://tests/duel.json", FileAccess.WRITE).store_string(JSON.stringify(out, " "))
+
+
+func _stand() -> void:
+	var groups := [["sentry"], ["sentry", "sentry"], ["tick", "tick", "tick"], ["bulwark"], ["stake"], ["kite", "sentry"], ["bulwark", "sentry"], ["mender", "sentry", "sentry"], ["sentry", "sentry", "tick", "tick", "tick"]]
+	var out := []
+	for gset in groups:
+		var row := {"group": "+".join(gset)}
+		for how in ["stand", "strafe"]:
+			var sum := 0.0
+			var dmg := 0.0
+			for i in 4:
+				seed(500 + i)
+				var w := fresh("range")
+				for e in w.enemies.duplicate():
+					e._die(true)
+				w.enemies.clear()
+				var pl := w.player
+				pl.god = false  # 사격장은 원래 무적이다.
+				var c := pl.pos
+				for k in gset.size():
+					var at := c + Vector2.UP.rotated(-0.5 + k * 0.5) * 9.0
+					var e := w.spawn(gset[k], at)
+					e.face = at.direction_to(c)
+					e.alert(c)
+				var t := 0.0
+				while t < 60.0 and not pl.dead and pl.hp > 0.0:
+					pl.cmd.fire = false
+					pl.cmd.move = Vector2.ZERO if how == "stand" else Vector2(1, 0).rotated(t * 0.9) * 0.6
+					w._physics_process(DT)
+					t += DT
+				sum += t
+				dmg += 100.0 - pl.hp
+			row[how] = snappedf(sum / 4.0, 0.1)
+			row[how + "_dps"] = snappedf(dmg / maxf(0.1, sum), 0.1)
+		print("%s\t가만히 %.1f초 (초당 %.1f)\t걷기 %.1f초 (초당 %.1f)" % [row.group, row.stand, row.stand_dps, row.strafe, row.strafe_dps])
+		out.append(row)
+		await get_tree().process_frame
+	FileAccess.open("res://tests/stand.json", FileAccess.WRITE).store_string(JSON.stringify(out, " "))
 
 
 ## 싸움의 간격. 사람처럼 반응이 늦고 빗맞히는 봇이 천천히 돌며 얼마나 자주, 몇과 싸우는지 잰다.
@@ -682,6 +1015,7 @@ func _models(dir: String) -> void:
 		["stake", Vector2(48, 41), [["stake", Vector2(46, 28)]], 0.4],
 		["bulwark", Vector2(48, 40), [["bulwark", Vector2(48, 31)]], 0.3],
 		["sentry", Vector2(50, 42), [["sentry", Vector2(52, 34)]], 0.4]]
+	_shift(scenes, 1, 2)
 	for sc in scenes:
 		seed(3)
 		var r: World = main.start("raid")
@@ -716,6 +1050,15 @@ func _models(dir: String) -> void:
 	print("적 모델 저장 ", dir)
 
 
+## 장면 좌표는 옛 맵의 보스 홀 기준이다. 홀이 옮겨 간 만큼 민다.
+func _shift(scenes: Array, at: int, foes: int) -> void:
+	var o: Vector2 = Grid.new("res://data/map_yard.txt").find("X")[0] - Vector2(53, 29)
+	for sc in scenes:
+		sc[at] += o
+		for f in sc[foes]:
+			f[1] += o
+
+
 func _snap(dir: String, name: String) -> void:
 	await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_png(dir.path_join(name + ".png"))
@@ -731,30 +1074,46 @@ func _shots(dir: String) -> void:
 	Game.save.parts = {"tick": 5, "sentry": 3, "kite": 1, "mender": 0, "stake": 1, "bulwark": 0, "sorter": 0}
 	Game.save.stash = {}
 	Game.save.layout = Housing.repair([])
+	Game.save.season = 0
+	# 시즌 1(배관) 배치: 발전기에서 배관을 이어 정비소까지 할인, 모양이 다른 선반들이 창고를 감싼다.
 	Game.save.layout.append_array([
-		{"id": "shelf", "x": 7, "y": 8, "r": 0}, {"id": "shelf", "x": 11, "y": 8, "r": 0},
-		{"id": "crane", "x": 8, "y": 4, "r": 0}, {"id": "fan", "x": 4, "y": 9, "r": 0},
-		{"id": "dynamo", "x": 4, "y": 1, "r": 0}, {"id": "lamp", "x": 0, "y": 5, "r": 0},
-		{"id": "lamp", "x": 11, "y": 0, "r": 0}, {"id": "shield", "x": 0, "y": 0, "r": 0},
-		{"id": "pot", "x": 7, "y": 6, "r": 0}, {"id": "mast", "x": 11, "y": 6, "r": 0},
-		{"id": "sandbag", "x": 0, "y": 6, "r": 0}, {"id": "sandbag", "x": 0, "y": 7, "r": 0}])
+		{"id": "dynamo", "x": 4, "y": 1, "r": 0}, {"id": "pipe_i", "x": 6, "y": 2, "r": 0}, {"id": "pipe_i", "x": 9, "y": 2, "r": 0},
+		{"id": "crane_t", "x": 12, "y": 4, "r": 0}, {"id": "shelf_i", "x": 12, "y": 11, "r": 0}, {"id": "shelf", "x": 11, "y": 14, "r": 0},
+		{"id": "shelf_l", "x": 10, "y": 12, "r": 0}, {"id": "fan_i", "x": 4, "y": 13, "r": 0}, {"id": "fan", "x": 2, "y": 11, "r": 0},
+		{"id": "lamp", "x": 0, "y": 5, "r": 0}, {"id": "lamp", "x": 15, "y": 0, "r": 0}, {"id": "shield", "x": 6, "y": 15, "r": 0},
+		{"id": "pot", "x": 10, "y": 7, "r": 0}, {"id": "mast", "x": 15, "y": 6, "r": 0},
+		{"id": "sandbag", "x": 0, "y": 6, "r": 0}, {"id": "sandbag", "x": 0, "y": 7, "r": 0}, {"id": "pipe_l", "x": 5, "y": 9, "r": 1}])
+	Game.save.layout = Housing.repair(Game.save.layout)
 	var hm: Home = main.home({})
 	await _wait(0.8)
 	await _snap(dir, "1_home")
 	hm.set_edit(true)
 	await _wait(1.2)
 	await _snap(dir, "1_home_edit")
-	hm._take("shelf")
-	hm.held.x = 7
-	hm.held.y = 10
+	hm._take("crane")
+	hm.held.x = 10
+	hm.held.y = 0
+	hm.held.r = 0
 	hm._after_held()
 	await _wait(0.3)
 	await _snap(dir, "1_home_hold")
-	hm.held.x = 5
-	hm.held.y = 4
+	hm.held.x = 6
+	hm.held.y = 6
 	hm._after_held()
 	await _wait(0.2)
 	await _snap(dir, "1_home_bad")
+	hm._cancel()
+	# 시즌 2(과부하): 같은 배치에 ㄴ자 배전함을 선반 옆에 대면 그 선반의 효과가 두 배가 된다.
+	hm._next_season()
+	hm._take("dynamo_l")
+	hm.held.x = 12
+	hm.held.y = 9
+	hm.held.r = 0
+	hm._after_held()
+	await _wait(0.4)
+	await _snap(dir, "1_home_season2")
+	hm._cancel()
+	Game.save.season = 0
 	hm._cancel()
 	if args.size() > 2 and args[2] == "home":
 		return
@@ -767,6 +1126,20 @@ func _shots(dir: String) -> void:
 	main.start("range")
 	await _wait(0.8)
 	await _snap(dir, "3_range")
+	# 구르기를 느리게 돌려 동작을 몇 장 찍는다.
+	var rw: World = main.world
+	rw.hud.demo = true
+	rw.player.cmd.move = World.screen_to_map(Vector2(1, 0))
+	await _wait(0.3)
+	Engine.time_scale = 0.1
+	rw.player.cmd.dash = true
+	for k in 5:
+		await _wait(0.09)
+		await _snap(dir, "3_roll_%d" % k)
+	Engine.time_scale = 1.0
+	rw.player.cmd.move = Vector2.ZERO
+	rw.hud.demo = false
+	await _wait(0.5)
 	# 장면별로 적을 배치해 실제 전투를 찍는다.
 	var scenes := [
 		["4_sentry", ["longpole", "sparrow"], Vector2(50, 42), [["sentry", Vector2(52, 33)], ["sentry", Vector2(44, 34)]], 0.75],
@@ -775,6 +1148,7 @@ func _shots(dir: String) -> void:
 		["7_stake", ["awl", "spark"], Vector2(46, 41), [["stake", Vector2(46, 27)], ["mender", Vector2(50, 27)]], 0.5],
 		["8_kite", ["spark", "awl"], Vector2(50, 40), [["kite", Vector2(53, 34)], ["sentry", Vector2(45, 32)]], 0.6],
 		["9_boss", ["longpole", "sparrow"], Vector2(52, 38), [], 1.6]]
+	_shift(scenes, 2, 3)
 	for s in scenes:
 		seed(3)
 		Game.save.loadout = s[1]
@@ -808,6 +1182,38 @@ func _shots(dir: String) -> void:
 			if t > float(s[4]) + k * 0.4 and k < 7:
 				await _snap(dir, s[0] + "_" + str(k))
 				k += 1
+	# 다른 레이더와 마주친 장면. 파수병이 레이더를 노리는 사이에 끼어든다.
+	seed(5)
+	Game.save.loadout = ["swarm", "hammer"]
+	var rw2: World = main.start("raid")
+	rw2.raider_queue.clear()
+	rw2.hud.demo = true
+	rw2.player.god = true
+	for e in rw2.enemies:
+		e._die(true)
+	var at: Vector2 = scenes[0][2]
+	rw2.player.pos = at
+	rw2.player.bag = {"scrap": 9, "chip": 2, "core": 0, "fuse": 0}
+	rw2.cam_at = at
+	rw2.toast_t = 0
+	var rv := rw2.spawn_raider(scenes[0][3][1][1], "longpole")
+	var sn := rw2.spawn("sentry", scenes[0][3][0][1])
+	sn.foe = rv
+	sn.face = sn.pos.direction_to(rv.pos)
+	sn.alert(rv.pos)
+	rv.face = rv.pos.direction_to(sn.pos)
+	var rb := Bot.new(rw2)
+	var rt := 0.0
+	var rk := 0
+	while rt < 4.4:
+		rb.tick(get_physics_process_delta_time())
+		if rt < 1.2:
+			rw2.player.cmd.fire = false
+		await get_tree().physics_frame
+		rt += get_physics_process_delta_time()
+		if rt > 0.6 + rk * 0.5 and rk < 7:
+			await _snap(dir, "12_raider_" + str(rk))
+			rk += 1
 	# 이동 장면과 일시정지
 	var w: World = main.start("raid")
 	w.hud.demo = true

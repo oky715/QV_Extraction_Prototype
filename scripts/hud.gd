@@ -11,7 +11,10 @@ const GREEN := Ui.GREEN
 const RED := Ui.RED
 const GREY := Ui.STONE
 const STICK := 86.0
-const HEIGHTS := {"tick": 1.1, "sentry": 2.2, "bulwark": 2.4, "kite": 2.6, "stake": 2.1, "mender": 1.7, "sorter": 3.6}
+const HEIGHTS := {"tick": 1.1, "sentry": 2.2, "bulwark": 2.4, "kite": 2.6, "stake": 2.1, "mender": 1.7, "sorter": 3.6, "raider": 2.1}
+## 다른 레이더의 표시 색. 기계의 붉은색과 겹치지 않게 한다.
+const RIVAL := Color("ff7ab6")
+const CLASS_COL := {"대인": Color("ff7ab6"), "범용": Color("f3ead2"), "대기계": Color("5fe3d0")}
 
 signal quit
 
@@ -235,7 +238,7 @@ func _text(p: Vector2, s: String, sz: int, c: Color, align := HORIZONTAL_ALIGNME
 
 
 func _ctext(p: Vector2, s: String, sz: int, c: Color, outline := 5) -> void:
-	_text(p - Vector2(200, 0), s, sz, c, HORIZONTAL_ALIGNMENT_CENTER, 400.0, outline)
+	_text(p - Vector2(380, 0), s, sz, c, HORIZONTAL_ALIGNMENT_CENTER, 760.0, outline)
 
 
 ## 아이콘이 있으면 그리고 true, 없으면 false. at은 가운데다.
@@ -290,6 +293,10 @@ func _clear_of_thumbs(q: Vector2) -> Vector2:
 func _clear_of_top(q: Vector2) -> Vector2:
 	if absf(q.x - size.x / 2) < 340 and q.y < 170 and boss_on:
 		q.y = 172
+	# 알림 글자가 떠 있는 동안에는 그 아래로 내린다.
+	var ty := 186.0 if boss_on else 140.0
+	if world.toast_t > 0.0 and absf(q.x - size.x / 2) < 300 and absf(q.y - ty) < 30:
+		q.y = ty + 34
 	return q
 
 
@@ -371,6 +378,8 @@ func _foes() -> void:
 		var p := _sp(e.pos, HEIGHTS[e.kind])
 		var on := Rect2(Vector2.ZERO, size).grow(-24).has_point(p)
 		if e.shown and on:
+			if e is Raider:
+				_rival_tag(e, p)
 			if e.kind != "sorter":
 				_foe_bar(e, p)
 			if e.state == Enemy.S.SUSPECT or (e.notice > 0.05 and e.state == Enemy.S.PATROL):
@@ -426,6 +435,18 @@ func _part_marks(pl: Player) -> void:
 			else:
 				draw_circle(p, 6, Color(INK, 0.7))
 				draw_circle(p, 4, Color(c, 0.9))
+
+
+## 레이더 이름표: 이름과 든 총. 총의 분류(대인, 범용, 대기계)를 색으로 보여 붙을지 피할지 읽게 한다.
+func _rival_tag(e: Raider, p: Vector2) -> void:
+	var c: Color = CLASS_COL.get(e.cls(), CREAM)
+	var s := "%s · %s" % [e.callsign, e.gun.d.name]
+	var w := Game.font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + Game.font.get_string_size(e.cls(), HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 30.0
+	var r := Rect2(p - Vector2(w / 2, 46), Vector2(w, 24))
+	_plate(r, Color.TRANSPARENT, 0.78, 7)
+	_text(r.position + Vector2(10, 17), s, 14, RIVAL, HORIZONTAL_ALIGNMENT_LEFT, -1, 0)
+	var cw := Game.font.get_string_size(e.cls(), HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+	_text(r.position + Vector2(w - 10 - cw, 17), e.cls(), 12, c, HORIZONTAL_ALIGNMENT_LEFT, -1, 0)
 
 
 func _foe_bar(e: Enemy, p: Vector2) -> void:
@@ -580,7 +601,7 @@ func _controls(pl: Player) -> void:
 		draw_texture_rect(pic, Rect2(box.position + Vector2(16, 7), Vector2(84, 42)), false, CREAM)
 		tx = 108.0
 	_bold(box.position + Vector2(tx, 27), g.d.name, 18, CREAM)
-	_text(box.position + Vector2(tx, 45), g.d.role, 13, GREY, HORIZONTAL_ALIGNMENT_LEFT, -1, 0)
+	_text(box.position + Vector2(tx, 45), "%s · %s" % [g.d.get("class", ""), g.d.role], 13, GREY, HORIZONTAL_ALIGNMENT_LEFT, -1, 0)
 	var am := str(g.ammo)
 	if g.uses_heat():
 		am = "과열" if g.overheated else "%d%%" % roundi(g.heat * 100)
@@ -605,10 +626,10 @@ func _draw_mini() -> void:
 	mini.draw_set_transform(Vector2.ZERO)
 	for q in world.crates:
 		if not q.open:
-			mini.draw_rect(Rect2(c + (q.p - pl.pos).rotated(World.CAM_YAW) * s - Vector2(2.5, 2.5), Vector2(5, 5)), Color("b79cff") if q.fuse else Color("d9a441"))
+			mini.draw_rect(Rect2(c + (q.p - pl.pos).rotated(World.CAM_YAW) * s - Vector2(2.5, 2.5), Vector2(5, 5)), RIVAL if q.get("bag", false) else (Color("b79cff") if q.fuse else (Color("ffc53d") if q.get("rich", false) else Color("d9a441"))))
 	for e in world.enemies:
 		if e.shown:
-			mini.draw_circle(c + (e.pos - pl.pos).rotated(World.CAM_YAW) * s, 3.5, RED)
+			mini.draw_circle(c + (e.pos - pl.pos).rotated(World.CAM_YAW) * s, 4.0 if e is Raider else 3.5, RIVAL if e is Raider else RED)
 	for x in world.exits:
 		var v: Vector2 = (x.p - pl.pos).rotated(World.CAM_YAW) * s
 		mini.draw_circle((c + v).clamp(Vector2(9, 9), mini.size - Vector2(9, 9)), 6, AMBER if x.id == "lift" else GREEN)

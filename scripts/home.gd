@@ -2,21 +2,22 @@ class_name Home
 extends Node
 ## 거점. 격자 위에 시설과 가구를 놓고, 오른쪽에서 장비를 고른 뒤 출격한다.
 ## 꾸미기 모드에서는 해체한 기계의 부품으로 만든 물건을 칸에 맞춰 놓는다.
+## 물건은 ㅡ, ㄱ, ㅗ 같은 여러 모양이 있고, 시즌마다 배치 규칙과 만들 수 있는 모양이 바뀐다.
 
 signal go(mode: String)
 
 const SIDE := 428.0
 const BAR := 182.0
-## 평소에는 마당을 왼쪽에, 꾸미기에서는 격자 전체를 가운데에 둔다.
+## 평소에는 마당을 왼쪽에, 꾸미기에서는 격자 전체를 가운데에 둔다. 12칸(14.4 m) 마당 기준이고 view()가 크기에 맞춘다.
 const VIEW := {
 	"home": [Vector3(17, 16.5, 17), Vector3(3.6, -1.6, -3.6)],
-	"edit": [Vector3(17.4, 23.6, 17.4), Vector3(1.3, -0.2, 1.3)]}
+	"edit": [Vector3(18.6, 25.3, 18.6), Vector3(1.3, -0.2, 1.3)]}
 
 var result := {}
 var ui: Control
 var scene: Node3D
 var cam: Camera3D
-var cam_now: Array = VIEW.home.duplicate()
+var cam_now: Array = []
 var deco: Node3D
 var lines: Node3D
 var ghost: Node3D
@@ -32,6 +33,7 @@ var show_id := ""
 var side: PanelContainer
 var deco_btn: Button
 var deco_sum: Label
+var season_box: VBoxContainer
 
 # 꾸미기
 var edit := false
@@ -48,6 +50,7 @@ var ghost_key := ""
 
 
 func _ready() -> void:
+	cam_now = view("home")
 	show_id = Game.save.loadout[0]
 	_build_scene()
 	_build_ui()
@@ -57,7 +60,7 @@ func _ready() -> void:
 
 
 func _process(dt: float) -> void:
-	var want: Array = VIEW.edit if edit else VIEW.home
+	var want: Array = view("edit" if edit else "home")
 	var k := minf(1.0, dt * 6.0)
 	cam_now[0] = (cam_now[0] as Vector3).lerp(want[0], k)
 	cam_now[1] = (cam_now[1] as Vector3).lerp(want[1], k)
@@ -66,6 +69,16 @@ func _process(dt: float) -> void:
 
 
 # ---------- 격자 좌표 ----------
+
+## 마당이 넓어지면 카메라도 같은 비율로 물린다.
+static func view(k: String) -> Array:
+	return [VIEW[k][0] * yard_scale(), VIEW[k][1] * yard_scale()]
+
+
+## 마당 모델은 12칸(14.4 m) 기준으로 만들어졌다.
+static func yard_scale() -> float:
+	return float(Game.house.grid[0]) * cell() / 14.4
+
 
 static func cell() -> float:
 	return float(Game.house.cell)
@@ -132,14 +145,19 @@ func _build_scene() -> void:
 	cam.look_at(cam_now[1])
 	cam.make_current()
 	var yard := Art.model("home/yard")
+	var ys := yard_scale()
 	if yard:
+		yard.scale = Vector3(ys, 1, ys)
 		scene.add_child(yard)
 	else:
-		Shapes.box(scene, Vector3(15.6, 0.6, 15.6), Vector3(0, -0.3, 0), "5b5f4e")
-		Shapes.box(scene, Vector3(16.0, 0.3, 16.0), Vector3(0, -0.62, 0), "3a3f36")
+		yard = Node3D.new()
+		yard.scale = Vector3(ys, 1, ys)
+		scene.add_child(yard)
+		Shapes.box(yard, Vector3(15.6, 0.6, 15.6), Vector3(0, -0.3, 0), "5b5f4e")
+		Shapes.box(yard, Vector3(16.0, 0.3, 16.0), Vector3(0, -0.62, 0), "3a3f36")
 		for i in 8:
-			Shapes.box(scene, Vector3(1.75, 1.5 + 0.3 * (i % 3), 0.2), Vector3(-6.9 + i * 1.95, 0.8, -7.55), ["8c5230", "6a6f5c", "4a7a70"][i % 3])
-			Shapes.box(scene, Vector3(0.2, 1.4 + 0.3 * (i % 2), 1.75), Vector3(-7.55, 0.8, -6.9 + i * 1.95), ["6a6f5c", "a0603a", "525c60"][i % 3])
+			Shapes.box(yard, Vector3(1.75, 1.5 + 0.3 * (i % 3), 0.2), Vector3(-6.9 + i * 1.95, 0.8, -7.55), ["8c5230", "6a6f5c", "4a7a70"][i % 3])
+			Shapes.box(yard, Vector3(0.2, 1.4 + 0.3 * (i % 2), 1.75), Vector3(-7.55, 0.8, -6.9 + i * 1.95), ["6a6f5c", "a0603a", "525c60"][i % 3])
 	# 가운데 난로는 고정물이라 옮길 수 없다.
 	for f in Game.house.fixed:
 		var c := origin() + (Vector2(float(f.x), float(f.y)) + Vector2(float(f.w), float(f.h)) * 0.5) * cell()
@@ -198,6 +216,9 @@ func _model(id: String) -> Node3D:
 		f.scale = Vector3.ONE * (3.4 / 4.6)
 		n.add_child(f)
 		_facility(id, f)
+		return n
+	if Housing.item(id).has("cells"):
+		_shaped(id, n)
 		return n
 	match id:
 		"shelf":
@@ -266,9 +287,112 @@ func _model(id: String) -> Node3D:
 	return n
 
 
+## 모양이 있는 물건. 칸마다 그 무리의 부품을 놓고, 이웃한 칸끼리 이어 붙인다.
+## 돌리지 않은 모양을 상자 한가운데 기준으로 짓는다. 회전은 배치의 r로 노드를 돌린다.
+func _shaped(id: String, n: Node3D) -> void:
+	var cs := Housing.shape(id)
+	var sz := Vector2i.ZERO
+	for c in cs:
+		sz = Vector2i(maxi(sz.x, c.x + 1), maxi(sz.y, c.y + 1))
+	var k := cell()
+	# 이웃이 가장 많은 칸이 기둥이나 코어가 서는 중심 칸이다.
+	var hub := cs[0]
+	var most := -1
+	for c in cs:
+		var nb := 0
+		for d in Housing.SIDES:
+			if (c + d) in cs:
+				nb += 1
+		if nb > most:
+			most = nb
+			hub = c
+	var fam := Housing.family(id)
+	for c in cs:
+		var p := Vector3((c.x + 0.5 - sz.x * 0.5) * k, 0, (c.y + 0.5 - sz.y * 0.5) * k)
+		for d in Housing.SIDES:
+			if (c + d) in cs:
+				# 오른쪽, 아래 이웃과의 이음매. 칸 사이 틈을 메워 한 덩어리로 보이게 한다.
+				if d == Vector2i.RIGHT or d == Vector2i.DOWN:
+					var m := p + Vector3(d.x, 0, d.y) * k * 0.5
+					var along := Vector3(0.24, 0, 1.0) if d == Vector2i.RIGHT else Vector3(1.0, 0, 0.24)
+					match fam:
+						"shelf":
+							for h in 3:
+								Shapes.box(n, Vector3(along.x, 0.06, along.z), m + Vector3(0, 0.3 + 0.55 * h, 0), "8c5230" if id != "shelf_i" else "c9b27c")
+						"fan":
+							Shapes.box(n, Vector3(0.24, 0.6, 0.5) if d == Vector2i.RIGHT else Vector3(0.3, 0.3, 0.7), m + Vector3(0, 0.45, 0.15), "39424e")
+						"dynamo":
+							Shapes.box(n, Vector3(0.6, 0.12, 0.22) if d == Vector2i.RIGHT else Vector3(0.22, 0.12, 0.6), m + Vector3(0, 0.38, 0), "14181b")
+		match fam:
+			"shelf":
+				var plank := "c9b27c" if id == "shelf_i" else "8c5230"
+				for s in [-1, 1]:
+					for t in [-1, 1]:
+						Shapes.box(n, Vector3(0.07, 1.6, 0.07), p + Vector3(0.44 * s, 0.8, 0.44 * t), "39424e")
+				for h in 3:
+					Shapes.box(n, Vector3(1.0, 0.06, 1.0), p + Vector3(0, 0.3 + 0.55 * h, 0), plank)
+					for j in 2:
+						var tint: String = ["4a7a70", "c9a25a", "6a6f5c", "ee6a45"][(c.x + c.y + h + j) % 4] if id == "shelf_l" else ["4a7a70", "c9a25a", "6a6f5c"][(c.x + c.y + h + j) % 3]
+						Shapes.box(n, Vector3(0.4, 0.28, 0.4), p + Vector3(-0.22 + 0.44 * j, 0.47 + 0.55 * h, 0.05 * (j - 0.5)), tint)
+				if id == "shelf_i":
+					# 파수병 장갑판의 주황 띠
+					Shapes.box(n, Vector3(1.02, 0.08, 0.06), p + Vector3(0, 1.4, -0.5), "ee6a45")
+			"crane":
+				Shapes.box(n, Vector3(1.12, 0.25, 1.12), p + Vector3(0, 0.12, 0), "525c60")
+				if c == hub:
+					Shapes.cyl(n, 0.22, 2.6, p + Vector3(0, 1.4, 0), "e3a83a")
+					Shapes.box(n, Vector3(0.26, 0.22, 2.0), p + Vector3(0, 2.65, -0.7), "e3a83a")
+					Shapes.box(n, Vector3(0.05, 1.1, 0.05), p + Vector3(0, 2.05, -1.55), "14181b")
+					Shapes.box(n, Vector3(0.36, 0.2, 0.36), p + Vector3(0, 1.45, -1.55), "5fe3d0", 0.8)
+				else:
+					# 방패차 차체 장갑
+					var b := Shapes.box(n, Vector3(1.0, 0.5, 0.9), p + Vector3(0, 0.5, 0), "c9b27c")
+					b.rotation.y = 0.08 * (c.x - c.y)
+					Shapes.box(n, Vector3(1.02, 0.1, 0.2), p + Vector3(0, 0.62, 0.3), "b3642f")
+					Shapes.box(n, Vector3(0.6, 0.4, 0.5), p + Vector3(0.1, 0.95, -0.1), "39424e")
+					for s in [-1, 1]:
+						Shapes.box(n, Vector3(0.08, 0.08, 0.45), p + Vector3(0.1 + 0.16 * s, 1.2, 0.2), "c8ccd2")
+			"fan":
+				Shapes.box(n, Vector3(1.0, 0.9, 0.5), p + Vector3(0, 0.45, 0.15), "4a5450")
+				Shapes.cyl(n, 0.4, 0.12, p + Vector3(0, 0.55, -0.14), "2a3032").rotation.x = PI / 2
+				var r := Node3D.new()
+				r.position = p + Vector3(0, 0.55, -0.22)
+				n.add_child(r)
+				for j in 3:
+					Shapes.box(r, Vector3(0.12, 0.62, 0.03), Vector3.ZERO, "d8c48c").rotation.z = j * TAU / 3 + c.x
+				Shapes.ball(n, 0.09, p + Vector3(0, 0.55, -0.26), "ee6a45", 1.2)
+			"dynamo":
+				Shapes.box(n, Vector3(1.12, 0.3, 1.12), p + Vector3(0, 0.15, 0), "39424e")
+				if c == hub:
+					Shapes.cyl(n, 0.46, 1.1, p + Vector3(0, 0.85, 0), "2a3032")
+					Shapes.cyl(n, 0.33, 0.95, p + Vector3(0, 0.95, 0), "5fe3d0", 2.0, 0.85)
+					Shapes.cyl(n, 0.52, 0.12, p + Vector3(0, 1.45, 0), "e3a83a")
+				else:
+					Shapes.box(n, Vector3(0.9, 0.8, 0.7), p + Vector3(0, 0.7, 0), "525c60")
+					Shapes.box(n, Vector3(0.6, 0.07, 0.05), p + Vector3(0, 0.85, -0.36), "5fe3d0", 1.6)
+					Shapes.box(n, Vector3(0.92, 0.06, 0.72), p + Vector3(0, 1.12, 0), "e3a83a")
+			"pipe":
+				Shapes.box(n, Vector3(1.0, 0.08, 1.0), p + Vector3(0, 0.04, 0), "3a3f36")
+				Shapes.box(n, Vector3(0.22, 0.36, 0.22), p + Vector3(0, 0.2, 0), "525c60")
+				Shapes.ball(n, 0.21, p + Vector3(0, 0.45, 0), "6a6f5c")
+				for d in Housing.SIDES:
+					var to := Vector3(d.x, 0, d.y)
+					if (c + d) in cs:
+						var seg := Shapes.cyl(n, 0.15, k * 0.5, p + to * k * 0.25 + Vector3(0, 0.45, 0), "a0603a")
+						if d.x != 0:
+							seg.rotation.z = PI / 2
+						else:
+							seg.rotation.x = PI / 2
+						var band := Shapes.cyl(n, 0.17, 0.08, p + to * k * 0.48 + Vector3(0, 0.45, 0), "e3a83a")
+						if d.x != 0:
+							band.rotation.z = PI / 2
+						else:
+							band.rotation.x = PI / 2
+
+
 ## 불빛은 모델 파일이 있어도 게임이 켠다.
 func _glow(id: String, n: Node3D) -> void:
-	var d: Array = {"dynamo": ["5fe3d0", 1.2, 3.5, Vector3(0, 1.4, 0)], "lamp": ["ffcf7a", 1.6, 4.5, Vector3(0, 1.7, -0.4)]}.get(id, [])
+	var d: Array = {"dynamo": ["5fe3d0", 1.2, 3.5, Vector3(0, 1.4, 0)], "dynamo_l": ["5fe3d0", 1.2, 3.5, Vector3(0, 1.4, 0)], "lamp": ["ffcf7a", 1.6, 4.5, Vector3(0, 1.7, -0.4)]}.get(id, [])
 	if d.is_empty():
 		return
 	var l := OmniLight3D.new()
@@ -317,10 +441,11 @@ func _facility(id: String, n: Node3D) -> void:
 				Shapes.box(n, Vector3(1.0, 0.9, 1.0), Vector3(-1.3 + (i % 3) * 1.25, 0.55 + (i / 6) * 0.95, -1.0 + ((i / 3) % 2) * 1.4), ["a0603a", "4a7a70", "c9a25a", "6a6f5c"][i % 4])
 
 
-## 바닥에 칸 크기만 한 판을 깐다. 놓을 자리, 효과를 받는 시설 표시에 쓴다.
+## 차지한 칸마다 바닥에 판을 깐다. 놓을 자리, 효과를 받는 시설 표시에 쓴다.
 func _plate(p: Dictionary, hex: String, alpha: float, y := 0.05) -> void:
-	var s := Housing.size_of(p)
-	Shapes.box(marks, Vector3(s.x * cell() - 0.08, 0.03, s.y * cell() - 0.08), center_of(p) + Vector3(0, y, 0), hex, 0.6, alpha)
+	for c in Housing.cells(p):
+		var at := origin() + (Vector2(c) + Vector2(0.5, 0.5)) * cell()
+		Shapes.box(marks, Vector3(cell() - 0.08, 0.03, cell() - 0.08), Vector3(at.x, y, at.y), hex, 0.6, alpha)
 
 
 func _draw_held() -> void:
@@ -351,13 +476,17 @@ func _draw_held() -> void:
 	for mi in ghost.find_children("*", "MeshInstance3D", true, false):
 		(mi as MeshInstance3D).material_override = tint
 	_plate(held, "7be08a" if ok else "ff5a45", 0.45)
-	# 효과를 주는 짝 시설: 붙어 있으면 청록, 아직 떨어져 있으면 흐린 겨자색으로 알려 준다.
-	var want: String = Housing.item(held.id).get("near", "")
+	# 효과를 주는 짝 시설: 닿아 있으면 청록, 아직 떨어져 있으면 흐린 겨자색으로 알려 준다.
+	var want: String = Housing.fam(held.id).get("near", "")
 	if want != "":
 		var on := Housing.partners(held, lay)
 		for q in lay:
 			if Housing.is_facility(q.id) and (want == "*" or q.id == want):
 				_plate(q, "5fe3d0" if q in on else "e3a83a", 0.38 if q in on else 0.16, 0.14)
+		# 배관 시즌에는 효과를 잇는 배관 줄도 함께 밝힌다.
+		if Housing.rule() == "pipe":
+			for q in Housing.pipe_net(held, lay):
+				_plate(q, "b79cff", 0.3, 0.12)
 
 
 # ---------- 화면 ----------
@@ -492,6 +621,15 @@ func _build_edit_ui() -> void:
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint.custom_minimum_size.x = 500
 	hp.add_child(hint)
+	# 왼쪽: 이번 시즌의 규칙. 시험용으로 시즌을 넘겨 볼 수 있다.
+	var sb := PanelContainer.new()
+	sb.add_theme_stylebox_override("panel", Ui.panel(Color(Ui.PLATE, 0.92), 12, 12))
+	sb.position = Vector2(22, 124)
+	sb.custom_minimum_size = Vector2(400, 0)
+	edit_ui.add_child(sb)
+	season_box = VBoxContainer.new()
+	season_box.add_theme_constant_override("separation", 6)
+	sb.add_child(season_box)
 	var pp := PanelContainer.new()
 	pp.add_theme_stylebox_override("panel", Ui.panel(Color(Ui.PLATE, 0.92), 12, 8))
 	pp.size_flags_horizontal = Control.SIZE_SHRINK_END
@@ -517,7 +655,7 @@ func _tool(k: String) -> void:
 	match k:
 		"rotate":
 			if not held.is_empty():
-				held.r = 1 - int(held.r)
+				held.r = (int(held.r) + 1) % 4
 				_after_held()
 		"stash":
 			_stash()
@@ -534,6 +672,9 @@ func _clear(n: Node) -> void:
 
 
 func refresh() -> void:
+	# 미뤄 둔 갱신이 화면을 닫는 중이나 게임을 끄는 중에 돌면 아무것도 하지 않는다.
+	if not is_inside_tree() or is_queued_for_deletion():
+		return
 	var s: Dictionary = Game.save
 	_clear(res)
 	for k in ["scrap", "chip", "core"]:
@@ -542,7 +683,7 @@ func refresh() -> void:
 	_build_pieces()
 	_draw_held()
 	var sum := Housing.effect_text(Housing.bonus(s.layout))
-	deco_sum.text = "배치 효과  " + (sum if sum != "" else "없음")
+	deco_sum.text = "%s  ·  배치 효과  %s" % [Housing.season().name, sum if sum != "" else "없음"]
 	if edit:
 		_edit_refresh()
 		return
@@ -579,6 +720,16 @@ func _edit_refresh() -> void:
 	_clear(shop)
 	for id in Game.house.order:
 		shop.add_child(_shop_card(id))
+	_clear(season_box)
+	season_box.add_child(Ui.label(Housing.season().name, 18, Ui.MUSTARD, true))
+	var rt := Ui.label(Housing.season().text, 14, Ui.IVORY)
+	rt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	rt.custom_minimum_size.x = 376
+	season_box.add_child(rt)
+	var nx := Ui.button("다음 시즌으로 (시험용)", Ui.SLATE, 14)
+	nx.custom_minimum_size = Vector2(0, 38)
+	nx.pressed.connect(_next_season)
+	season_box.add_child(nx)
 	_clear(parts_row)
 	parts_row.alignment = BoxContainer.ALIGNMENT_END
 	parts_row.add_child(Ui.label("가져온 부품", 15, Ui.STONE))
@@ -597,16 +748,18 @@ func _hint() -> void:
 		t += "\n아래에서 물건을 고르거나, 놓인 물건을 눌러 옮긴다."
 	else:
 		var d := Housing.item(held.id)
-		t = "%s  ·  %d×%d칸" % [d.name, Housing.size_of(held).x, Housing.size_of(held).y]
-		if d.has("near"):
-			var on := Housing.fits(held, others()) and not Housing.partners(held, others()).is_empty()
-			t += "\n" + ("붙었다: " if on else "") + d.desc
-		elif d.has("desc"):
-			t += "\n" + d.desc
-		else:
+		var f := Housing.fam(held.id)
+		t = "%s  ·  %d칸" % [d.name, Housing.shape(held.id).size()]
+		if Housing.is_facility(held.id):
 			t += "\n시설은 옮길 수만 있다."
+		else:
+			t += "\n" + d.desc + ("" if f.is_empty() else ". " + f.rule)
 		if not Housing.fits(held, others()):
 			t += "\n여기에는 놓을 수 없다."
+		elif not f.is_empty() or Housing.is_facility(held.id):
+			# 놓기 전에 효과가 어떻게 달라지는지 보여 준다. 옮기는 중이면 원래 자리를 뺀 배치와 비교한다.
+			var g := Housing.gain(held, others())
+			t += "\n여기에 두면  " + (g if g != "" else "효과 변화 없음")
 	hint.text = t
 
 
@@ -615,6 +768,7 @@ func _shop_card(id: String) -> Button:
 	var s: Dictionary = Game.save
 	var have := int(s.stash.get(id, 0))
 	var can := have > 0 or Housing.can_make(id)
+	var off := have == 0 and not Housing.in_season(id)
 	var on: bool = not held.is_empty() and held.id == id and moving < 0
 	var b := Ui.button("", Ui.IVORY if on else Ui.SLATE)
 	b.custom_minimum_size = Vector2(216, 0)
@@ -634,9 +788,10 @@ func _shop_card(id: String) -> Button:
 	var n := Ui.label(d.name, 17, ink, true)
 	n.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	h.add_child(n)
-	h.add_child(Ui.label("%d×%d" % [int(d.size[0]), int(d.size[1])], 14, Color(ink, 0.7)))
+	h.add_child(_shape_icon(id, 9, Color(ink, 0.85)))
 	v.add_child(h)
-	var desc := Ui.label(d.desc, 13, Color(ink, 0.75))
+	var f := Housing.fam(id)
+	var desc := Ui.label(("[%s] " % f.name if not f.is_empty() else "") + (d.desc if not off else "이번 시즌에는 나오지 않는 모양"), 13, Color(ink, 0.75))
 	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	desc.custom_minimum_size = Vector2(190, 52)
 	desc.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -656,9 +811,36 @@ func _shop_card(id: String) -> Button:
 		var parts: Dictionary = d.get("parts", {})
 		for k in parts:
 			var enough := int(s.parts.get(k, 0)) >= int(parts[k])
-			row.add_child(Ui.tagged("foe_" + k, "%s %d" % [Game.foes[k].name, int(parts[k])], 14, ink if enough else Ui.VERMILION, 20))
+			# 부품이 둘 이상이면 이름을 빼고 그림과 개수만 적어 칸에 맞춘다.
+			var pt := "%d" % int(parts[k]) if parts.size() > 1 else "%s %d" % [Game.foes[k].name, int(parts[k])]
+			row.add_child(Ui.tagged("foe_" + k, pt, 14, ink if enough else Ui.VERMILION, 20))
 	b.disabled = not can and not on
 	return b
+
+
+## 모양을 작은 칸 그림으로 보여 준다.
+func _shape_icon(id: String, px: int, c: Color) -> Control:
+	var box := Control.new()
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sz := Vector2i.ZERO
+	for q in Housing.shape(id):
+		sz = Vector2i(maxi(sz.x, q.x + 1), maxi(sz.y, q.y + 1))
+		var r := ColorRect.new()
+		r.color = c
+		r.position = Vector2(q) * (px + 2)
+		r.size = Vector2(px, px)
+		r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		box.add_child(r)
+	box.custom_minimum_size = Vector2(sz) * (px + 2)
+	return box
+
+
+## 시험용: 시즌을 넘긴다. 놓인 물건과 보관품은 그대로 남고 규칙과 만들 수 있는 모양만 바뀐다.
+func _next_season() -> void:
+	Game.save.season = posmod(int(Game.save.get("season", 0)) + 1, Game.house.seasons.size())
+	Game.store()
+	Sfx.play("click")
+	refresh()
 
 
 ## 아래 목록에서 물건을 집는다. 놓는 순간에 재료가 빠진다.
@@ -870,7 +1052,8 @@ func _info() -> void:
 	info.add_child(head)
 	head.add_theme_constant_override("separation", 10)
 	head.add_child(Ui.label(d.name, 26, Ui.IVORY, true))
-	head.add_child(Ui.label(d.role, 18, Color(d.color).lightened(0.15)))
+	# 역할 옆에 PvPvE 분류(대인, 범용, 대기계)를 함께 적는다.
+	head.add_child(Ui.label("%s · %s" % [d.role, d.get("class", "")], 18, Color(d.color).lightened(0.15)))
 	var pic := Art.tex("ui/gun_" + show_id)
 	if pic:
 		var frame := PanelContainer.new()

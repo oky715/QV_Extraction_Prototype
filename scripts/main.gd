@@ -9,7 +9,7 @@ func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
 	if args.size() > 0:
 		var a := args[0].trim_prefix("--")
-		if a in ["test", "ttk", "bot", "pace", "touch", "shots", "models", "assets", "preview"]:
+		if a in ["test", "ttk", "bot", "pace", "stand", "duel", "touch", "shots", "models", "assets", "preview"]:
 			Game.persist = false
 			var t = load("res://tests/check_assets.gd" if a in ["assets", "preview"] else "res://tests/auto.gd").new()
 			t.main = self

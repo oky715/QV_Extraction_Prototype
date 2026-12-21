@@ -41,6 +41,10 @@ var clock := 0.0
 var headless := false
 var toast := ""
 var toast_t := 0.0
+## 다른 레이더(AI)가 들어올 시각과 자리. 플레이어가 고르지 않은 시작점에서 들어온다.
+var raider_queue: Array[Dictionary] = []
+var raiders_on := true
+var raider_log := {"in": 0, "down": 0, "out": 0, "lost": 0}
 
 
 func setup(m: String) -> void:
@@ -53,7 +57,18 @@ func setup(m: String) -> void:
 	player = Player.new()
 	player.world = self
 	add_child(player)
-	player.pos = grid.find("P")[0]
+	# 시작점은 여러 곳 가운데 판마다 하나. 같은 길을 외우지 못하게 한다.
+	var starts := grid.find("P")
+	player.pos = starts[randi() % starts.size()]
+	if m == "raid" and raiders_on:
+		# 레이더 일정은 따로 굴린다. 기계 배치와 다른 무작위 흐름을 흔들지 않는다.
+		var rng := RandomNumberGenerator.new()
+		rng.randomize()
+		var R: Dictionary = Game.rules.raiders
+		var free := starts.filter(func(q): return q != player.pos)
+		for i in mini(int(R.count), free.size()):
+			var q: Vector2 = free.pop_at(rng.randi() % free.size())
+			raider_queue.append({"t": rng.randf_range(float(R.delay[0]), float(R.delay[1])), "p": q})
 	player.add_child(AudioListener3D.new())
 	(player.get_child(-1) as AudioListener3D).make_current()
 	(player.get_child(-1) as Node3D).rotation.y = CAM_YAW
@@ -70,10 +85,11 @@ func setup(m: String) -> void:
 						e.pack_lead = lead
 			match mk.c:
 				"L": _crate(mk.p, false)
+				"C": _crate(mk.p, false, true)
 				"F": _crate(mk.p, true)
 				"v": spawns.append(mk.p)
-		_exit("lift", "A")
-		_exit("drain", "B")
+		_exit("lift", _pick_exit("A"))
+		_exit("drain", _pick_exit("B"))
 		say("고철을 챙겨 빠져나가세요")
 	_camera(1.0)
 
@@ -233,28 +249,64 @@ func _multi(list: Array, size: Vector3, y: float, colors: Array, twist: float) -
 	add_child(mi)
 
 
-func _crate(p: Vector2, fuse: bool) -> void:
+## rich: 좋은 상자. 맵 안쪽, 위험한 곳에 있고 회로와 코어가 더 나온다. 같은 상자 모델 위에 호박색 띠를 얹어 구분한다.
+func _crate(p: Vector2, fuse: bool, rich := false) -> void:
 	var n := Node3D.new()
 	n.position = Vector3(p.x, 0, p.y)
 	n.rotation.y = fmod(p.x * 3.7 + p.y, 1.0) - 0.5
 	add_child(n)
+	if rich:
+		Shapes.box(n, Vector3(1.2, 0.05, 0.12), Vector3(0, 0.82, 0), "ffc53d", 1.6)
+		Shapes.box(n, Vector3(0.12, 0.05, 0.85), Vector3(0, 0.82, 0), "ffc53d", 1.6)
 	var art := Art.model("props/crate_fuse" if fuse else "props/crate")
 	if art:
 		n.add_child(art)
-		crates.append({"p": p, "t": 0.0, "open": false, "fuse": fuse, "lid": art.get_node("Lid"), "lamp": art.get_node("Lamp")})
+		crates.append({"p": p, "t": 0.0, "open": false, "fuse": fuse, "rich": rich, "lid": art.get_node("Lid"), "lamp": art.get_node("Lamp")})
 		return
 	Shapes.box(n, Vector3(1.1, 0.6, 0.75), Vector3(0, 0.3, 0), "b79cff" if fuse else "d9a441")
 	Shapes.box(n, Vector3(1.14, 0.12, 0.79), Vector3(0, 0.36, 0), "2f373d")
 	var lid := Shapes.box(n, Vector3(1.14, 0.14, 0.8), Vector3(0, 0.67, 0), "2f373d")
 	var lamp := Shapes.box(n, Vector3(0.2, 0.08, 0.06), Vector3(0, 0.5, 0.4), "5fe3d0", 2.5)
-	crates.append({"p": p, "t": 0.0, "open": false, "fuse": fuse, "lid": lid, "lamp": lamp})
+	crates.append({"p": p, "t": 0.0, "open": false, "fuse": fuse, "rich": rich, "lid": lid, "lamp": lamp})
 
 
-func _exit(id: String, ch: String) -> void:
-	var c := Vector2.ZERO
-	var list := grid.find(ch)
-	for p in list:
-		c += p / list.size()
+## 맵에 있는 같은 글자의 탈출구 묶음들. 붙어 있는 칸끼리 하나다.
+func exit_spots(ch: String) -> Array[Vector2]:
+	var out: Array[Vector2] = []
+	var cnt: Array[int] = []
+	for p in grid.find(ch):
+		var hit := -1
+		for i in out.size():
+			if out[i].distance_to(p) < 4.0:
+				hit = i
+				break
+		if hit < 0:
+			out.append(p)
+			cnt.append(1)
+		else:
+			out[hit] = (out[hit] * cnt[hit] + p) / (cnt[hit] + 1)
+			cnt[hit] += 1
+	return out
+
+
+## 이번 판에 열 탈출구 하나. 시작점에서 길로 exit_min 미터 넘게 떨어진 곳 가운데 무작위로 고르고,
+## 그런 곳이 없으면 가장 먼 곳을 연다.
+func _pick_exit(ch: String) -> Vector2:
+	var all := exit_spots(ch)
+	var far: Array[Vector2] = []
+	var best := all[0]
+	var bl := -1.0
+	for c in all:
+		var l := grid.path_len(player.pos, c)
+		if l >= float(Game.rules.raid.exit_min):
+			far.append(c)
+		if l > bl:
+			bl = l
+			best = c
+	return far[randi() % far.size()] if not far.is_empty() else best
+
+
+func _exit(id: String, c: Vector2) -> void:
 	var n := Node3D.new()
 	n.position = Vector3(c.x, 0, c.y)
 	add_child(n)
@@ -277,6 +329,24 @@ func spawn(kind: String, p: Vector2) -> Enemy:
 	e.setup(self, kind, grid.center(grid.open_cell(p)) if kind != "kite" and grid.at(grid.cell(p)) > 0 else p)
 	enemies.append(e)
 	return e
+
+
+## AI 레이더 한 명을 들여보낸다. 총은 규칙의 목록에서 고른다.
+func spawn_raider(p: Vector2, gun_id := "") -> Raider:
+	var r := Raider.new()
+	add_child(r)
+	r.setup(self, "raider", p)
+	var used := enemies.filter(func(e): return e is Raider).map(func(e): return e.callsign)
+	var names := Raider.CALLS.filter(func(n): return not n in used)
+	r.arm(gun_id if gun_id != "" else String(Game.rules.raiders.guns.pick_random()), names.pick_random() if names.size() > 0 else "레이더")
+	enemies.append(r)
+	raider_log["in"] += 1
+	return r
+
+
+## 살아 있고 아직 지도 안에 있는 레이더.
+func raiders() -> Array:
+	return enemies.filter(func(e): return e is Raider and e.state != Enemy.S.DEAD and not e.gone)
 
 
 func alive(kind := "") -> int:
@@ -344,6 +414,12 @@ func _separate() -> void:
 
 func _raid(dt: float) -> void:
 	time_left -= dt
+	for q in raider_queue.duplicate():
+		q.t -= dt
+		if q.t <= 0.0:
+			raider_queue.erase(q)
+			spawn_raider(q.p)
+			say("다른 레이더가 선별장에 들어왔다")
 	quiet_t += dt
 	if quiet_t > float(Game.rules.raid.alarm_quiet):
 		alarm = maxf(0.0, alarm - float(Game.rules.raid.alarm_decay) * dt)
@@ -393,9 +469,20 @@ func _open(c: Dictionary) -> void:
 	c.lid.position += Vector3(0, 0.25, -0.35)
 	c.lamp.visible = false
 	Sfx.play("crate", c.p)
-	if c.fuse:
+	if c.get("drop", {}).size() > 0:
+		var row := 0
+		for k in c.drop:
+			if int(c.drop[k]) > 0:
+				_give(k, int(c.drop[k]), c.p, row)
+				row += 1
+	elif c.fuse:
 		_give("fuse", 1, c.p, 0)
 		_give("chip", 2, c.p, 1)
+	elif c.rich:
+		_give("scrap", randi_range(4, 6), c.p, 0)
+		_give("chip", randi_range(2, 3), c.p, 1)
+		if randf() < 0.35:
+			_give("core", 1, c.p, 2)
 	else:
 		_give("scrap", randi_range(3, 5), c.p, 0)
 		if randf() < 0.6:
@@ -403,6 +490,38 @@ func _open(c: Dictionary) -> void:
 	var g := player.gun()
 	if not g.uses_heat() and g.mags < int(g.d.mags):
 		g.mags += 1
+
+
+## 레이더가 상자를 연다. 내용물은 그 레이더의 가방으로 들어간다.
+func raider_open(c: Dictionary, r: Raider) -> void:
+	c.open = true
+	c.lid.rotation.x = -0.9
+	c.lid.position += Vector3(0, 0.25, -0.35)
+	c.lamp.visible = false
+	if r.shown:
+		Sfx.play("crate", c.p)
+	if c.get("drop", {}).size() > 0:
+		for k in c.drop:
+			r.bag[k] = int(r.bag.get(k, 0)) + int(c.drop[k])
+		return
+	r.bag.scrap += randi_range(4, 6) if c.rich else randi_range(3, 5)
+	r.bag.chip += randi_range(2, 3) if c.rich or c.fuse else (randi_range(1, 2) if randf() < 0.6 else 0)
+	if c.rich and randf() < 0.35:
+		r.bag.core += 1
+
+
+## 쓰러진 레이더는 모은 것을 가방째 떨어뜨린다. 누가 쓰러뜨렸든 먼저 줍는 사람의 것이다.
+func _drop_bag(r: Raider) -> void:
+	var b := {"scrap": int(r.bag.scrap) + 2, "chip": int(r.bag.chip) + 1, "core": int(r.bag.core)}
+	_crate(r.pos, false, true)
+	var c: Dictionary = crates[-1]
+	c.drop = b
+	c.bag = true
+
+
+func on_raider_out(r: Raider) -> void:
+	raider_log["out"] += 1
+	say("%s 가방을 들고 빠져나갔다" % _josa(r.callsign, "이", "가"))
 
 
 func _give(k: String, n: int, p: Vector2, row: int) -> void:
@@ -502,10 +621,36 @@ func _bullets(dt: float) -> void:
 						b.pierce -= 1
 				if done:
 					break
-			elif not player.dead and player.dash_t <= 0.0 and player.pos.distance_to(b.p) < 0.5:
-				player.hurt(b.h.dmg, b.from, b.h.get("by", ""))
-				done = true
-				break
+			else:
+				# 기계의 탄은 플레이어와 레이더를, 레이더의 탄은 쏜 사람 말고 모두를 맞힌다.
+				var src = b.h.get("src")
+				# 쏜 기계가 이미 사라졌으면 기계의 탄으로 본다.
+				var by_raider: bool = src != null and is_instance_valid(src) and src is Raider
+				if not player.dead and not player.guarded() and player.pos.distance_to(b.p) < 0.5:
+					var dmg: float = b.h.dmg
+					if b.h.has("bio"):
+						dmg *= float(b.h.bio) * falloff(b.left, b.max)
+					player.hurt(dmg, b.from, b.h.get("by", ""))
+					done = true
+					break
+				for e in enemies:
+					if e == src or e.state == Enemy.S.DEAD or e in b.seen:
+						continue
+					var human := e is Raider
+					if not human and not by_raider:
+						continue
+					if e.pos.distance_to(b.p) < float(e.d.radius) + 0.12:
+						if human:
+							e.take(b.h, b.d, falloff(b.left, b.max) if b.h.has("bio") else 1.0)
+						else:
+							_strike(e, b)
+						b.seen.append(e)
+						if b.pierce <= 0:
+							done = true
+							break
+						b.pierce -= 1
+				if done:
+					break
 		if b.m:
 			_place(b)
 		if done or b.left <= 0.001:
@@ -562,7 +707,7 @@ func _strike(e: Enemy, b: Dictionary) -> void:
 	var power := falloff(b.left, b.max)
 	var q := e.part_hit(b.p, b.d, b.from, b.h.get("part", ""), b.h.get("loose", false)) if e.parts.size() > 0 else {}
 	var zone := e.take(b.h, b.d, power) if q.is_empty() else e.take_part(q, b.h, b.d, power)
-	if log_hits.has(zone):
+	if b.mine and log_hits.has(zone):
 		log_hits[zone] += 1
 	var hue: String = {"core": "5fe3d0", "part": "ffc53d", "plate": "f3ead2"}.get(zone, "ff9a3d")
 	star(b.p, hue, 1.25 if zone in ["core", "part"] else 0.75)
@@ -592,7 +737,7 @@ func _strike(e: Enemy, b: Dictionary) -> void:
 			src = best
 
 
-func boom(p: Vector2, r: float, dmg: float, who: Enemy) -> void:
+func boom(p: Vector2, r: float, dmg: float, who: Enemy, foes := true) -> void:
 	Sfx.play("boom", p)
 	ring(p, r, "ff9a3d")
 	spark(p, Color("ffb04d"), 16)
@@ -601,8 +746,11 @@ func boom(p: Vector2, r: float, dmg: float, who: Enemy) -> void:
 	if player.pos.distance_to(p) < r + 0.3 and grid.los(p, player.pos):
 		player.hurt(dmg * lerpf(1.0, 0.5, player.pos.distance_to(p) / r), p, who.kind)
 	for e in enemies.duplicate():
+		# 스스로 뛰어든 폭발은 이웃 기계를 터뜨리지 않는다. 사람은 언제나 다친다.
+		if not foes and not (e is Raider):
+			continue
 		if e != who and e.state != Enemy.S.DEAD and e.pos.distance_to(p) < r + float(e.d.radius):
-			e.take({"dmg": 45.0, "core": 1.0, "plate": 60.0, "ap": 3.0, "impact": 40.0}, p.direction_to(e.pos))
+			e.take({"dmg": 45.0, "core": 1.0, "plate": 60.0, "ap": 3.0, "impact": 40.0, "src": who}, p.direction_to(e.pos))
 
 
 ## 조준 보정. 화면에 보이는 적 가운데 스틱 방향과 가장 가까운 적을 고른다.
@@ -750,6 +898,16 @@ func damage_text(e: Enemy, v: float, zone: String, at := Vector2.INF) -> void:
 			t.t = 0.0
 			return
 	texts.append({"p": e.pos if at == Vector2.INF else at, "s": str(maxi(1, roundi(v))), "c": c, "t": 0.0, "size": 27 if zone in ["core", "part"] else 20, "o": randf_range(-18, 18), "e": e, "v": v, "z": zone})
+
+
+## 받침이 있으면 a, 없으면 b를 붙인다 (예: 삵이, 여우가).
+static func _josa(w: String, a: String, b: String) -> String:
+	if w.is_empty():
+		return w
+	var c := w.unicode_at(w.length() - 1)
+	if c >= 0xAC00 and c <= 0xD7A3 and (c - 0xAC00) % 28 != 0:
+		return w + a
+	return w + b
 
 
 func say(s: String) -> void:
@@ -949,6 +1107,19 @@ func _fx(dt: float) -> void:
 # ---------- 사건 ----------
 
 func on_enemy_dead(e: Enemy, quiet: bool) -> void:
+	if e is Raider:
+		if e.by_player:
+			kills["raider"] = int(kills.get("raider", 0)) + 1
+			raider_log["down"] += 1
+			say("%s 쓰러뜨렸다. 가방을 챙기세요" % _josa(e.callsign, "을", "를"))
+		else:
+			raider_log["lost"] += 1
+			if e.shown:
+				say("%s 기계에게 당했다" % _josa(e.callsign, "이", "가"))
+		Sfx.play("die", e.pos)
+		if mode == "raid":
+			_drop_bag(e)
+		return
 	kills[e.kind] = int(kills.get(e.kind, 0)) + 1
 	if not quiet:
 		Sfx.play("die", e.pos)
@@ -988,4 +1159,4 @@ func _finish(ok: bool, way: String) -> void:
 
 
 func _result() -> Dictionary:
-	return {"ok": get_meta("ok"), "way": get_meta("way"), "bag": player.bag.duplicate(), "kills": kills, "time": float(Game.rules.raid.time) - time_left, "hits": log_hits, "alarm": alarm_step, "hp": player.hp, "hurt": hurt_log}
+	return {"ok": get_meta("ok"), "way": get_meta("way"), "bag": player.bag.duplicate(), "kills": kills, "time": float(Game.rules.raid.time) - time_left, "hits": log_hits, "alarm": alarm_step, "hp": player.hp, "hurt": hurt_log, "raiders": raider_log}

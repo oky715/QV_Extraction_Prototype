@@ -1,0 +1,78 @@
+{
+ "player": [
+  {
+   "bio": 1.3,
+   "class": "대인",
+   "gun": "sparrow",
+   "hits": 6,
+   "t": 1.0
+  },
+  {
+   "bio": 1.25,
+   "class": "대인",
+   "gun": "swarm",
+   "hits": 11,
+   "t": 0.71
+  },
+  {
+   "bio": 0.9,
+   "class": "범용",
+   "gun": "longpole",
+   "hits": 10,
+   "t": 1.06
+  },
+  {
+   "bio": 0.7,
+   "class": "대기계",
+   "gun": "hammer",
+   "hits": 3,
+   "t": 1.6
+  },
+  {
+   "bio": 0.4,
+   "class": "대기계",
+   "gun": "spark",
+   "hits": 40,
+   "t": 4.33
+  },
+  {
+   "bio": 0.75,
+   "class": "대기계",
+   "gun": "awl",
+   "hits": 3,
+   "t": 3.87
+  }
+ ],
+ "raider": [
+  {
+   "gun": "swarm",
+   "stand": 5.4,
+   "strafe": 5.3
+  },
+  {
+   "gun": "sparrow",
+   "stand": 5.7,
+   "strafe": 5.6
+  },
+  {
+   "gun": "longpole",
+   "stand": 5.0,
+   "strafe": 6.3
+  },
+  {
+   "gun": "hammer",
+   "stand": 11.6,
+   "strafe": 7.6
+  },
+  {
+   "gun": "spark",
+   "stand": 15.5,
+   "strafe": 12.5
+  },
+  {
+   "gun": "awl",
+   "stand": 6.9,
+   "strafe": 9.1
+  }
+ ]
+}

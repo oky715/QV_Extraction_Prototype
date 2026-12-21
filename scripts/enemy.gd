@@ -46,6 +46,8 @@ var side := 1.0
 var ward: Enemy
 var cycle := 0
 var pack_lead: Enemy
+## 지금 상대하는 쪽: 플레이어(Player) 또는 다른 레이더(Raider). 비어 있으면 플레이어다.
+var foe = null
 ## 부위 목록. enemies.json의 parts를 가진 적만 쓴다.
 var parts: Array[Dictionary] = []
 
@@ -138,6 +140,11 @@ func _enter(s: S) -> void:
 	_hide_tele()
 	eye_mat.albedo_color = Color(EYE[s])
 	eye_mat.emission = Color(EYE[s])
+	if s == S.SEARCH:
+		# 마지막으로 본 곳부터 뒤진다.
+		patrol_to = last_seen
+		wait_t = 0.0
+		side = 1.0 if randf() < 0.5 else -1.0
 	if s == S.COMBAT:
 		Sfx.play("alert", pos, -6.0)
 	elif s == S.SUSPECT:
@@ -155,23 +162,85 @@ func can_see(p: Vector2) -> bool:
 
 
 func _sense(dt: float) -> void:
-	var pl := world.player
 	sense_t -= dt
 	if sense_t <= 0.0:
 		sense_t = 0.1
-		sees = not pl.dead and can_see(pl.pos)
+		_pick_foe()
+	var pl = target()
 	if sees:
 		unseen_t = 0.0
 		last_seen = pl.pos
 		if state != S.COMBAT:
 			var near := 1.0 - clampf(pos.distance_to(pl.pos) / float(d.sight), 0.0, 0.8)
-			notice += dt / float(d.react) * (0.5 + near)
+			var keen := float(Game.rules.ai.search_notice) if state == S.SEARCH else 1.0
+			notice += dt / float(d.react) * (0.5 + near) * keen
 			if notice >= 1.0:
 				alert(pl.pos)
 	else:
 		unseen_t += dt
 		if state != S.COMBAT:
 			notice = maxf(0.0, notice - dt * 0.6)
+
+
+## 보이는 사람 가운데 가까운 쪽을 상대로 고른다. 기계에게는 플레이어도 다른 레이더도 침입자다.
+func _pick_foe() -> void:
+	var pl := world.player
+	var best = null
+	var bs := INF
+	if not pl.dead and can_see(pl.pos):
+		best = pl
+		bs = pos.distance_to(pl.pos) * (0.85 if target() == pl else 1.0)
+	for r in world.raiders():
+		if can_see(r.pos):
+			var l := pos.distance_to(r.pos) * (0.85 if target() == r else 1.0)
+			if l < bs:
+				bs = l
+				best = r
+	sees = best != null
+	if best:
+		foe = best
+
+
+## 상대. 상대가 죽었거나 빠져나갔으면 플레이어로 돌아간다.
+func target():
+	if foe != null and is_instance_valid(foe) and foe is Enemy and foe.state != S.DEAD:
+		return foe
+	return world.player
+
+
+func fpos() -> Vector2:
+	return target().pos
+
+
+func fvel() -> Vector2:
+	return target().vel
+
+
+func _foe_dead() -> bool:
+	var t = target()
+	return t.dead if t is Player else t.state == S.DEAD
+
+
+## 몸으로 하는 공격(돌진, 내려찍기)이 상대에게 맞았다.
+func _hurt_foe(dmg: float) -> void:
+	var t = target()
+	if t is Player:
+		t.hurt(dmg, pos, kind)
+	else:
+		t.take({"dmg": dmg, "src": self}, pos.direction_to(t.pos))
+
+
+## 맞힌 쪽을 상대로 삼는다. 플레이어의 탄에는 src가 없다.
+func _hit_by(h: Dictionary) -> void:
+	var src = h.get("src")
+	if src == null or not is_instance_valid(src) or src == self:
+		src = world.player
+	if src is Enemy and not (src is Raider):
+		return
+	if state != S.COMBAT or randf() < 0.5:
+		foe = src
+	if state != S.COMBAT and state != S.STUN and ai:
+		alert(src.pos)
 
 
 func alert(p: Vector2) -> void:
@@ -198,9 +267,20 @@ func hear(p: Vector2, radius: float, loud: bool) -> bool:
 	if dist > radius * float(d.hear):
 		return false
 	if state == S.COMBAT:
-		if not sees:
+		# 시야를 잃은 뒤에는 총성처럼 큰 소리나 바로 옆 발소리만 위치를 알려 준다.
+		# 발소리마다 위치를 갱신하면 벽 뒤로 숨어도 끝까지 따라온다.
+		if not sees and (loud or dist < float(Game.rules.ai.step_hear)):
 			last_seen = p
 		return false
+	if state == S.SEARCH:
+		if loud and dist < radius * 0.45:
+			alert(p)
+			return true
+		# 수색 중에 들린 소리는 그쪽을 뒤지게 할 뿐, 바로 전투로 돌아가지 않는다.
+		last_seen = p + Vector2.RIGHT.rotated(randf() * TAU) * dist * 0.15
+		patrol_to = last_seen
+		wait_t = 0.0
+		return true
 	if loud and dist < radius * 0.45:
 		alert(p)
 	else:
@@ -266,19 +346,57 @@ func _suspect(dt: float) -> void:
 		_enter(S.PATROL)
 
 
+## 놓친 플레이어를 찾는다. 마지막으로 본 곳에 가 본 뒤 그 둘레를 몇 군데 뒤지고,
+## 시간이 다 되면 다른 구역으로 옮겨 순찰한다.
 func _search(dt: float) -> void:
-	if float(d.speed) == 0.0 or _go(last_seen, float(d.speed) * 0.7, dt):
-		face = face.rotated(1.6 * side * dt)
-	if state_t > 8.0:
+	var A: Dictionary = Game.rules.ai
+	if float(d.speed) == 0.0:
+		face = face.rotated(1.2 * side * dt)
+	elif wait_t > 0.0:
+		wait_t -= dt
+		face = face.rotated(2.2 * side * dt)
+	elif _go(patrol_to, float(d.speed) * 0.6, dt):
+		wait_t = randf_range(0.8, 1.6)
+		side = -side
+		patrol_to = _spot_near(last_seen, 2.0, float(A.search_r))
+	if state_t > float(A.search_time):
 		notice = 0.0
+		_roam()
 		_enter(S.PATROL)
+
+
+## c 둘레에서 걸어갈 수 있고 c에서 보이는 자리 하나.
+func _spot_near(c: Vector2, r0: float, r1: float) -> Vector2:
+	for i in 10:
+		var q := c + Vector2.RIGHT.rotated(randf() * TAU) * randf_range(r0, r1)
+		if world.grid.at(world.grid.cell(q)) == 0 and world.grid.los(c, q, true):
+			return q
+	return c
+
+
+## 순찰 구역을 옮긴다. 플레이어를 놓친 곳에서 떨어진 다른 구역으로 간다.
+func _roam() -> void:
+	if float(d.speed) == 0.0 or (pack_lead and is_instance_valid(pack_lead) and pack_lead.state != S.DEAD):
+		return
+	var A: Dictionary = Game.rules.ai
+	var lim := Vector2(world.grid.w, world.grid.h) * Grid.CELL - Vector2(3, 3)
+	for i in 24:
+		var q := (pos + Vector2.RIGHT.rotated(randf() * TAU) * randf_range(float(A.roam_min), float(A.roam_max))).clamp(Vector2(3, 3), lim)
+		if world.grid.at(world.grid.cell(q)) != 0:
+			continue
+		if q.distance_to(world.player.pos) < float(A.roam_clear):
+			continue
+		home = q
+		patrol_to = q
+		wait_t = 0.0
+		return
 
 
 func _combat(dt: float) -> void:
-	if world.player.dead:
+	if _foe_dead():
 		_enter(S.PATROL)
 		return
-	if unseen_t > 6.0 and act == "":
+	if unseen_t > float(Game.rules.ai.lose) and act == "":
 		_enter(S.SEARCH)
 		return
 	call("_do_" + kind, dt)
@@ -287,7 +405,7 @@ func _combat(dt: float) -> void:
 # ---------- 종류별 전투 ----------
 
 func _do_tick(dt: float) -> void:
-	var p := world.player.pos
+	var p := fpos()
 	match act:
 		"arm":
 			_turn(p - pos, dt)
@@ -300,7 +418,7 @@ func _do_tick(dt: float) -> void:
 		"leap":
 			vel = charge_dir * float(d.leap)
 			if act_t <= 0.0 or pos.distance_to(p) < 1.0:
-				_explode()
+				_explode(false)
 		_:
 			var t := p if sees else last_seen
 			_go(t, d.speed, dt)
@@ -310,16 +428,18 @@ func _do_tick(dt: float) -> void:
 				Sfx.play("beep", pos)
 
 
-func _explode() -> void:
+## foes: 이웃 기계까지 터뜨리는가. 플레이어가 쏘아 터뜨렸을 때만 그렇다.
+## 스스로 뛰어들어 터질 때 이웃까지 죽이면 무리가 한 번에 사라져 위협이 되지 않는다.
+func _explode(foes := true) -> void:
 	if state == S.DEAD:
 		return
 	# 먼저 죽은 상태로 만들어야 이웃끼리 서로를 끝없이 터뜨리지 않는다.
 	_die(true)
-	world.boom(pos, d.boom_r, d.boom_dmg, self)
+	world.boom(pos, d.boom_r, d.boom_dmg, self, foes)
 
 
 func _do_sentry(dt: float) -> void:
-	var p := world.player.pos
+	var p := fpos()
 	var dist := pos.distance_to(p)
 	match act:
 		"windup":
@@ -328,7 +448,9 @@ func _do_sentry(dt: float) -> void:
 				act = "burst"
 				shots_left = int(d.burst)
 		"burst":
-			_turn(p - pos, dt, 0.35)
+			# 걷기만 해서는 피할 수 없게 움직이는 쪽을 조금 앞질러 쏜다. 구르기와 엄폐가 회피다.
+			var pv := fvel() * minf(0.8, dist / float(d.bullet_speed)) * float(d.get("lead", 0.0))
+			_turn(p + pv - pos, dt, 0.35)
 			if act_t <= 0.0:
 				_fire(face, d.spread, d.dmg, d.bullet_speed, "e_shot")
 				shots_left -= 1
@@ -360,7 +482,7 @@ func _do_sentry(dt: float) -> void:
 
 
 func _do_bulwark(dt: float) -> void:
-	var p := world.player.pos
+	var p := fpos()
 	var dist := pos.distance_to(p)
 	match act:
 		"windup":
@@ -379,7 +501,7 @@ func _do_bulwark(dt: float) -> void:
 			var next := world.grid.move(pos, d.radius, vel * dt)
 			charge_left -= vel.length() * dt
 			if pos.distance_to(p) < float(d.radius) + 0.6:
-				world.player.hurt(d.dmg, pos, kind)
+				_hurt_foe(d.dmg)
 				world.kick(charge_dir, 1.2)
 				charge_left = 0.0
 			elif next.distance_to(before) < vel.length() * dt * 0.5:
@@ -403,7 +525,7 @@ func _do_bulwark(dt: float) -> void:
 
 
 func _do_kite(dt: float) -> void:
-	var p := world.player.pos
+	var p := fpos() if sees else last_seen
 	if act == "flee":
 		_go(pos - pos.direction_to(p) * 5.0, d.speed, dt)
 		if act_t <= 0.0:
@@ -426,12 +548,12 @@ func _do_kite(dt: float) -> void:
 		world.text(pos, "신고!", Color("ff4d3d"))
 		Sfx.play("siren", pos)
 		for e in world.enemies:
-			if e != self and e.pos.distance_to(pos) < float(d.call_r) and e.kind != "sorter":
+			if e != self and e.pos.distance_to(pos) < float(d.call_r) and e.kind != "sorter" and not (e is Raider):
 				e.alert(p)
 
 
 func _do_stake(dt: float) -> void:
-	var p := world.player.pos
+	var p := fpos()
 	var dist := pos.distance_to(p)
 	match act:
 		"windup":
@@ -439,7 +561,7 @@ func _do_stake(dt: float) -> void:
 			var fix: float = d.aim_lock
 			var locked := act_t <= fix
 			if not locked:
-				var lead := world.player.vel.limit_length(6.5) * (fix + dist / float(d.bullet_speed))
+				var lead := fvel().limit_length(6.5) * (fix + dist / float(d.bullet_speed))
 				_turn(p + lead - pos, dt, 1.6)
 				if act_t - dt <= fix:
 					Sfx.play("beep", pos)
@@ -466,13 +588,13 @@ func _do_stake(dt: float) -> void:
 
 
 func _do_mender(dt: float) -> void:
-	var p := world.player.pos
+	var p := fpos()
 	if ward == null or not is_instance_valid(ward) or ward.state == S.DEAD or state_t > 3.0:
 		state_t = 0.0
 		ward = null
 		var best := 18.0
 		for e in world.enemies:
-			if e == self or e.state == S.DEAD or e.kind == "mender" or e.kind == "tick":
+			if e == self or e.state == S.DEAD or e.kind == "mender" or e.kind == "tick" or e is Raider:
 				continue
 			var miss := 1.0 - (e.hp + e.plate) / (float(e.d.hp) + float(e.d.plate))
 			var score := pos.distance_to(e.pos) - miss * 14.0
@@ -498,7 +620,7 @@ func _do_mender(dt: float) -> void:
 
 
 func _do_sorter(dt: float) -> void:
-	var p := world.player.pos
+	var p := fpos()
 	var angry := hp < float(d.hp) * 0.5
 	if spin:
 		spin.rotation.y += dt * (4.0 if act == "ring" else 0.8)
@@ -534,7 +656,7 @@ func _do_sorter(dt: float) -> void:
 				world.kick(Vector2.DOWN, 1.4)
 				world.ring(charge_dir, d.slam_r, "ff9a3d")
 				if p.distance_to(charge_dir) < float(d.slam_r):
-					world.player.hurt(d.slam_dmg, pos, kind)
+					_hurt_foe(d.slam_dmg)
 				_next(0.7)
 		"feed":
 			if act_t <= 0.0:
@@ -610,10 +732,14 @@ func venting() -> bool:
 
 ## 화면 밖의 적은 공격을 시작하지 못한다. 화면에 들어온 뒤에도 짧게 기다린다.
 func _may_attack() -> bool:
+	if not (target() is Player):
+		return true
 	return world.mode == "range" or off_t >= float(Game.rules.raid.offscreen_delay)
 
 
 func _take_token() -> bool:
+	if not (target() is Player):
+		return true
 	if token:
 		return true
 	if world.tokens >= int(Game.rules.raid.shooters_max):
@@ -631,10 +757,11 @@ func _drop_token() -> void:
 
 func _fire(dir: Vector2, spread: float, dmg: float, speed: float, snd: String) -> void:
 	var s := spread
-	if world.player.running or world.player.dash_t > 0.0:
+	var t = target()
+	if t.running or t.dash_t > 0.0:
 		s *= float(Game.rules.raid.run_dodge_spread)
 	dir = dir.rotated(deg_to_rad(randf_range(-0.5, 0.5) * s))
-	world.bullet(pos + dir * (float(d.radius) + 0.2), dir, speed, 30.0, {"dmg": dmg, "by": kind}, false, Color("ff5a45"), 0, pos)
+	world.bullet(pos + dir * (float(d.radius) + 0.2), dir, speed, 30.0, {"dmg": dmg, "by": kind, "src": self}, false, Color("ff5a45"), 0, pos)
 	world.muzzle(pos + dir * (float(d.radius) + 0.1), dir, "foe")
 	if snd != "":
 		Sfx.play(snd, pos, -5.0)
@@ -705,8 +832,7 @@ func take(h: Dictionary, dir: Vector2, power := 1.0) -> String:
 		else:
 			_die(false)
 		return zone
-	if state != S.COMBAT and state != S.STUN and ai:
-		alert(world.player.pos)
+	_hit_by(h)
 	if stagger >= float(d.stagger) and state != S.STUN and kind != "sorter":
 		world.text(pos, "정지", Color("5fe3d0"))
 		stun(1.5)
@@ -782,8 +908,7 @@ func take_part(q: Dictionary, h: Dictionary, dir: Vector2, power := 1.0) -> Stri
 		q.left -= dmg
 		if q.left <= 0.0:
 			_break(q)
-	if state != S.COMBAT and ai:
-		alert(world.player.pos)
+	_hit_by(h)
 	if hp <= 0.0:
 		_die(false)
 	return "core" if q.id == "core" else "part"

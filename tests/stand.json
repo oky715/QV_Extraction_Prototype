@@ -1,0 +1,65 @@
+[
+ {
+  "group": "sentry",
+  "stand": 8.1,
+  "stand_dps": 12.3,
+  "strafe": 12.8,
+  "strafe_dps": 7.8
+ },
+ {
+  "group": "sentry+sentry",
+  "stand": 4.2,
+  "stand_dps": 23.6,
+  "strafe": 6.4,
+  "strafe_dps": 15.7
+ },
+ {
+  "group": "tick+tick+tick",
+  "stand": 60.0,
+  "stand_dps": 1.0,
+  "strafe": 60.0,
+  "strafe_dps": 0.8
+ },
+ {
+  "group": "bulwark",
+  "stand": 8.0,
+  "stand_dps": 12.4,
+  "strafe": 17.2,
+  "strafe_dps": 5.8
+ },
+ {
+  "group": "stake",
+  "stand": 9.0,
+  "stand_dps": 11.1,
+  "strafe": 9.7,
+  "strafe_dps": 10.3
+ },
+ {
+  "group": "kite+sentry",
+  "stand": 9.4,
+  "stand_dps": 10.6,
+  "strafe": 15.0,
+  "strafe_dps": 6.7
+ },
+ {
+  "group": "bulwark+sentry",
+  "stand": 4.7,
+  "stand_dps": 21.1,
+  "strafe": 7.4,
+  "strafe_dps": 13.6
+ },
+ {
+  "group": "mender+sentry+sentry",
+  "stand": 3.9,
+  "stand_dps": 25.5,
+  "strafe": 6.4,
+  "strafe_dps": 15.6
+ },
+ {
+  "group": "sentry+sentry+tick+tick+tick",
+  "stand": 2.0,
+  "stand_dps": 50.8,
+  "strafe": 4.0,
+  "strafe_dps": 25.0
+ }
+]

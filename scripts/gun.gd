@@ -12,6 +12,8 @@ var spread := 0.0
 var charge := 0.0
 var heat := 0.0
 var overheated := false
+## AI 레이더의 총은 장전 소리를 화면 전체에 내지 않는다.
+var mute := false
 
 
 func _init(gun_id: String) -> void:
@@ -35,7 +37,7 @@ func start_reload() -> bool:
 		return false
 	reload_t = d.reload
 	charge = 0.0
-	Sfx.play("reload")
+	_snd("reload")
 	return true
 
 
@@ -72,7 +74,7 @@ func tick(held: bool, dt: float) -> bool:
 		return false
 	if not uses_heat() and ammo <= 0:
 		if not start_reload() and cool <= 0.0:
-			Sfx.play("empty")
+			_snd("empty")
 			cool = 0.4
 		return false
 	cool = 1.0 / float(d.rps)
@@ -82,7 +84,7 @@ func tick(held: bool, dt: float) -> bool:
 		if heat >= 1.0:
 			heat = 1.0
 			overheated = true
-			Sfx.play("vent")
+			_snd("vent")
 	else:
 		ammo -= 1
 	return true
@@ -97,13 +99,18 @@ func _load() -> void:
 			mags -= 1
 		else:
 			reload_t = d.reload
-			Sfx.play("shell")
+			_snd("shell")
 	else:
 		mags -= 1
 		ammo = int(d.mag)
-		Sfx.play("loaded")
+		_snd("loaded")
+
+
+func _snd(n: String) -> void:
+	if not mute:
+		Sfx.play(n)
 
 
 func hit_data() -> Dictionary:
-	return {"dmg": float(d.dmg), "core": float(d.core), "plate": float(d.plate), "ap": float(d.ap),
+	return {"dmg": float(d.dmg), "bio": float(d.get("bio", 1.0)), "core": float(d.core), "plate": float(d.plate), "ap": float(d.ap),
 		"impact": float(d.impact), "shock": float(d.shock), "chain": int(d.get("chain", 0))}

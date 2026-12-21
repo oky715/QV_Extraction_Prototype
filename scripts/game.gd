@@ -11,7 +11,7 @@ var rules: Dictionary
 var house: Dictionary
 var font: Font
 var bold: Font
-var save := {"scrap": 10, "chip": 0, "core": 0, "bench": 0, "armory": 0, "garden": 0, "store": 0, "loadout": ["longpole", "sparrow"], "raids": 0, "escapes": 0, "layout": [], "stash": {}, "parts": {}}
+var save := {"scrap": 10, "chip": 0, "core": 0, "bench": 0, "armory": 0, "garden": 0, "store": 0, "loadout": ["longpole", "sparrow"], "raids": 0, "escapes": 0, "layout": [], "stash": {}, "parts": {}, "season": 0, "house_v": 2}
 var persist := true
 
 
@@ -28,6 +28,12 @@ func _ready() -> void:
 			for k in d:
 				if save.has(k):
 					save[k] = d[k]
+			# 마당이 12칸에서 16칸으로 넓어졌다. 예전 배치는 가운데로 두 칸씩 옮긴다.
+			if not d.has("house_v"):
+				for q in save.layout:
+					if q is Dictionary and q.has("x"):
+						q.x = int(q.x) + 2
+						q.y = int(q.y) + 2
 	for i in 2:
 		if not unlocked(save.loadout[i]):
 			save.loadout[i] = ["longpole", "sparrow"][i]
@@ -111,7 +117,8 @@ func build(fac: String) -> bool:
 func bring_parts(kills: Dictionary) -> Dictionary:
 	var got := {}
 	for k in kills:
-		if int(kills[k]) > 0:
+		# 레이더는 기계 부품을 남기지 않는다. 대신 가방을 떨어뜨린다.
+		if int(kills[k]) > 0 and k != "raider":
 			got[k] = int(kills[k])
 			save.parts[k] = int(save.parts.get(k, 0)) + got[k]
 	return got

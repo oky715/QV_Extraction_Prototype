@@ -14,6 +14,7 @@ var heal_t := 0.0
 var dash_t := 0.0
 var dash_cd := 0.0
 var dash_dir := Vector2.ZERO
+var dash_total := 0.3
 var running := false
 var dead := false
 var god := false
@@ -126,8 +127,10 @@ func tick(dt: float) -> void:
 		Sfx.play("shell")
 	var mv: Vector2 = cmd.move.limit_length(1.0)
 	if cmd.dash and dash_cd <= 0.0:
+		# 구르기. 움직이던 방향으로, 서 있으면 조준 반대쪽으로 정해진 거리를 구른다.
 		dash_dir = mv.normalized() if mv.length() > 0.1 else -aim
-		dash_t = R.dash_time
+		dash_total = float(R.roll_time)
+		dash_t = dash_total
 		dash_cd = R.dash_cd
 		heal_t = 0.0
 		Sfx.play("dash")
@@ -169,8 +172,10 @@ func tick(dt: float) -> void:
 	if heal_t > 0.0:
 		sp *= 0.45
 	if dash_t > 0.0:
-		dash_t -= dt
-		vel = dash_dir * float(R.dash_speed)
+		# 처음에 빠르고 끝에서 느려진다. 평균 속도 x 시간 = roll_dist
+		var p := 1.0 - dash_t / dash_total
+		vel = dash_dir * float(R.roll_dist) / dash_total * (1.5 - p)
+		dash_t = maxf(0.0, dash_t - dt)
 	else:
 		vel = vel.lerp(mv * sp, minf(1.0, dt * 14.0))
 	pos = world.grid.move(pos, R.radius, vel * dt)
@@ -219,8 +224,13 @@ func _shoot(g: Gun) -> void:
 	gun_mesh.position.z = -0.2
 
 
+# 구르기 앞부분만 무적이다. 끝의 일어서는 동작에는 맞는다.
+func guarded() -> bool:
+	return dash_t > 0.0 and dash_total - dash_t < float(Game.rules.player.roll_guard)
+
+
 func hurt(dmg: float, from: Vector2, by := "") -> void:
-	if dead or god or dash_t > 0.0:
+	if dead or god or guarded():
 		return
 	hp -= dmg
 	hurt_t = 0.5
@@ -246,10 +256,23 @@ func _animate(dt: float) -> void:
 	legs[0].rotation.x = sw
 	legs[1].rotation.x = -sw
 	body.position.y = absf(cos(walk_phase)) * 0.06 * clampf(vel.length() / 4.0, 0.0, 1.0)
-	body.rotation.z = sin(dash_t / 0.3 * TAU) * 0.6 if dash_t > 0.0 else 0.0
+	body.rotation.x = 0.0
+	body.position.x = 0.0
+	body.position.z = 0.0
+	if dash_t > 0.0:
+		# 구르는 방향을 보고 몸의 가운데를 축으로 앞으로 한 바퀴 돈다.
+		var p := 1.0 - dash_t / dash_total
+		var turn := clampf(p / 0.85, 0.0, 1.0)
+		body.rotation.y = atan2(-dash_dir.x, -dash_dir.y)
+		body.rotation.x = -TAU * (turn * turn * (3.0 - 2.0 * turn))
+		var mid := Vector3(0, 0.8, 0)
+		body.position = mid - body.basis * mid
+		body.position.y -= sin(turn * PI) * 0.25
+		legs[0].rotation.x = -1.3 * sin(turn * PI)
+		legs[1].rotation.x = legs[0].rotation.x
 	gun_mesh.position.z = lerpf(gun_mesh.position.z, -0.36, minf(1.0, dt * 14.0))
 	var g := gun()
-	laser.visible = g.d.trigger == "release" and cmd.aim.length() > 0.1 and g.reload_t <= 0.0 and g.cool <= 0.0
+	laser.visible = dash_t <= 0.0 and g.d.trigger == "release" and cmd.aim.length() > 0.1 and g.reload_t <= 0.0 and g.cool <= 0.0
 	if laser.visible:
 		var l := world.grid.ray(pos, aim, g.d.range)
 		laser.scale = Vector3(1.0 + g.charge * 1.6, 1, l)

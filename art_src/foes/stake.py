@@ -7,8 +7,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import bmesh
 import bpy
 import kit
-from kit import (CONCRETE, CONCRETE_D, GRAPHITE, INK, IVORY, SHELL, SHELL_D,
-                 TEAL, VERMILION, box, export, mat, node)
+from kit import (CONCRETE, CONCRETE_D, CONCRETE_L, GRAPHITE, INK, IVORY,
+                 MUSTARD, SHELL, SHELL_D, TEAL, box, export, mat, node)
 
 
 def loft(parent, at, rings, colors, rot=(0, 0, 0), glow=0):
@@ -37,10 +37,10 @@ def loft(parent, at, rings, colors, rot=(0, 0, 0), glow=0):
     return obj
 
 
-def drum(at, profile, rot=(0, 0, 0), sides=20):
+def drum(at, profile, rot=(0, 0, 0), sides=20, parent="Body"):
     angles = [i*tau/sides for i in range(sides)]
     rings = [[(r*cos(a), y, r*sin(a)) for a in angles] for y, r, _ in profile]
-    loft(body, at, rings, [color for _, _, color in profile], rot)
+    loft(parent, at, rings, [color for _, _, color in profile], rot)
 
 
 def rounded(y, width, front, back, radius):
@@ -59,7 +59,7 @@ def footing():
         edge = [(-r+cut, r), (-.23, r), (-.185, r-groove), (-.115, r-groove),
                 (-.07, r), (.07, r), (.115, r-groove), (.185, r-groove),
                 (.23, r), (r-cut, r)]
-        return [(x*c-z*s, y, (z*c+x*s)*.75/.725) for c, s in ((1, 0), (0, 1), (-1, 0), (0, -1))
+        return [(x*c-z*s, y, (z*c+x*s)*.90) for c, s in ((1, 0), (0, 1), (-1, 0), (0, -1))
                 for x, z in reversed(edge)]
 
     block = loft(body, (0, 0, 0), [
@@ -73,93 +73,92 @@ def footing():
     bmesh.ops.split_edges(bm, edges=list(bm.edges))
     bm.to_mesh(block.data)
     bm.free()
-    drum((0, 0, 0), [
+    drum((0, 0, .05), [
         (.432, .499, GRAPHITE), (.52, .499, INK), (.54, .423, INK),
         (.606, .423, SHELL_D), (.651, .458, SHELL_D), (.714, .458, GRAPHITE),
-        (.797, .341, GRAPHITE), (.95, .341, INK)
+        (.79, .365, GRAPHITE), (.91, .365, INK), (.974, .438, INK)
     ], sides=24)
 
 
+AXIS = 1.2  # 게임의 레이저 시작 높이
+
+
 def cannon():
-    # 포미에서 포구 안쪽의 막음면까지 한 번에 잇는다. 레이저의 출발 높이는 1.2 m.
-    drum((0, 1.2, 0), [
-        (.28, .275, INK), (.405, .275, GRAPHITE), (.466, .241, SHELL_D),
-        (.635, .241, SHELL_D), (.682, .208, INK), (.728, .208, INK),
-        (.742, .174, GRAPHITE), (1.302, .174, INK), (1.353, .174, GRAPHITE),
-        (1.414, .224, SHELL), (1.536, .224, GRAPHITE), (1.752, .224, SHELL_D),
-        (1.8, .19, SHELL_D), (1.8, .138, INK), (1.63, .138, INK)
-    ], (-90, 0, 0))
+    # 포탑을 뒤로 물려 포미부터 포구까지 한 줄로 드러낸다. 마지막 단면은 포구 안쪽.
+    drum((0, AXIS, 0), [
+        (-.14, .292, INK), (.105, .292, GRAPHITE), (.17, .257, INK),
+        (.235, .257, INK), (.265, .219, GRAPHITE), (1.34, .219, INK),
+        (1.405, .219, GRAPHITE), (1.457, .254, GRAPHITE), (1.53, .254, MUSTARD),
+        (1.65, .254, GRAPHITE), (1.757, .254, CONCRETE_D), (1.8, .214, CONCRETE_L),
+        (1.8, .161, INK), (1.577, .161, INK)
+    ], (-90, 0, 0), sides=24)
+    # 밝은 가늠대가 어두운 포신의 윗선을 따라 끊기지 않게 한다.
+    box(body, (.128, .068, 1.07), (0, AXIS+.219, -.817), MUSTARD, bevel=.019)
 
 
-def cheeks():
+def turret():
+    # 낮고 넓은 포미와 경사진 주물 덮개. 장갑 뒤에도 닫힌 면이 이어진다.
+    loft(body, (0, 0, 0), [
+        rounded(.842, .88, -.065, .51, .165),
+        rounded(.934, 1.18, -.074, .637, .19),
+        rounded(1.19, 1.29, -.047, .68, .164),
+        rounded(1.267, 1.31, -.05, .688, .163),
+        rounded(1.291, 1.413, -.08, .699, .184),
+        rounded(1.365, 1.413, -.08, .699, .184),
+        rounded(1.483, 1.209, .035, .631, .156),
+        rounded(1.508, 1.125, .076, .586, .139)
+    ], [GRAPHITE, SHELL_D, INK, CONCRETE_D, MUSTARD, CONCRETE, CONCRETE_L, CONCRETE])
     plates = node("Plates")
-    # 두 장의 상아색 외피가 포신 좌우를 감싼다. 앞턱을 지나 윗면까지 이어지는 띠.
     for side in (-1, 1):
-        rows = [
-            (.87, .244, -.36, .235, .087), (.924, .332, -.45, .292, .126),
-            (1.055, .371, -.536, .34, .14), (1.354, .379, -.503, .339, .145),
-            (1.518, .373, -.408, .302, .142), (1.589, .323, -.326, .274, .127),
-            (1.617, .239, -.249, .215, .098)
-        ]
-        plate = loft(plates, (side*.447, 0, 0), [rounded(*row) for row in rows],
-                     [IVORY]*len(rows))
-        if side == -1:
-            plate.data.materials.append(mat(VERMILION))
-            bm = bmesh.new()
-            bm.from_mesh(plate.data)
-            for x in (-.078, .078):
-                bmesh.ops.bisect_plane(bm, geom=[*bm.verts, *bm.edges, *bm.faces],
-                                       plane_co=(x, 0, 0), plane_no=(1, 0, 0))
-            for face in bm.faces:
-                if abs(face.calc_center_median().x) < .078:
-                    face.material_index = 1
-            bm.to_mesh(plate.data)
-            bm.free()
-    for y in (1.217, 1.32):
-        box(plates, (.04, .055, .215), (.629, y, -.103), GRAPHITE, bevel=.01)
+        # 포축 양옆의 짧은 방호판만 파괴된다. 그 아래는 검은 축받이.
+        drum((side*.461, 1.099, 0), [
+            (-.05, .14, INK), (.073, .14, GRAPHITE), (.101, .109, INK),
+            (.101, .076, CONCRETE_D), (.113, .065, CONCRETE_D)
+        ], (-90, 0, 0), sides=16)
+        loft(plates, (side*.488, 0, 0), [
+            rounded(.932, .279, -.103, .211, .081),
+            rounded(.992, .377, -.16, .291, .111),
+            rounded(1.209, .427, -.173, .317, .119),
+            rounded(1.259, .359, -.13, .279, .109)
+        ], [IVORY]*4)
+
+
+def rangefinder():
+    # 포탑 한쪽 경사면에 박은 단안 거리계. 상태색은 게임이 렌즈에만 입힌다.
+    at = (.441, 1.427, .041)
+    tilt = (-49, 0, 0)
+    drum(at, [(-.144, .151, GRAPHITE), (.053, .151, INK),
+              (.08, .125, INK), (.08, .089, INK)], tilt)
+    eye = node("Eye", (.441, 1.48, -.02))
+    drum(at, [(.07, .097, SHELL), (.095, .09, SHELL), (.106, .073, SHELL)],
+         tilt, sides=16, parent=eye)
+
+
+def exhaust():
+    # 하우징 안에 배기창 두 개가 함께 1.4배까지 커질 공간을 둔다.
+    angle = 14
+    deck = (0, 1.519, .475)
+    loft(body, deck, [
+        rounded(-.256, .779, -.227, .237, .098),
+        rounded(.028, .866, -.239, .255, .116),
+        rounded(.069, .807, -.211, .224, .096),
+        rounded(.069, .728, -.185, .19, .063),
+        rounded(.047, .687, -.172, .177, .054)
+    ], [CONCRETE_D, GRAPHITE, GRAPHITE, INK, INK], (angle, 0, 0))
+    c, s = cos(radians(angle)), sin(radians(angle))
+    center = (0, deck[1]+.062*c, deck[2]+.062*s)
+    vents = node("Vents", center)
+    for z in (-.071, .071):
+        box(vents, (.452, .059, .081), (0, center[1]-z*s, center[2]+z*c),
+            TEAL, glow=1.6, bevel=.016, rot=(angle, 0, 0))
 
 
 body = node("Body")
 footing()
-# 장갑과 별개로 닫힌 포미. 좌우의 축 덮개는 장갑을 잃은 뒤 드러난다.
-loft(body, (0, 0, 0), [
-    rounded(.827, .564, -.246, .41, .109), rounded(.921, .717, -.332, .532, .16),
-    rounded(1.228, .762, -.376, .582, .161), rounded(1.431, .73, -.326, .531, .157),
-    rounded(1.528, .634, -.225, .458, .131)
-], [INK, SHELL_D, SHELL, SHELL, SHELL])
-for side in (-1, 1):
-    drum((0, 1.2, .027), [
-        (.298, .253, GRAPHITE), (.41, .253, SHELL_D), (.45, .218, GRAPHITE),
-        (.45, .14, INK), (.47, .117, SHELL)
-    ], (0, 0, -90*side), sides=16)
+turret()
 cannon()
-cheeks()
-
-# 포신 바로 위에 매립한 거리계. 위에서 눈과 포구가 한 축으로 보인다.
-scope = (0, 1.526, -.225)
-tilt = (-52, 0, 0)
-loft(body, scope, [
-    rounded(-.185, .484, -.146, .163, .091), rounded(.041, .574, -.147, .156, .11),
-    rounded(.094, .546, -.127, .143, .101), rounded(.126, .504, -.109, .122, .086)
-], [SHELL, GRAPHITE, INK, INK], tilt)
-eye = node("Eye", (0, 1.608, -.328))
-loft(eye, scope, [rounded(.114, .419, -.068, .068, .06),
-                  rounded(.147, .391, -.054, .054, .049)], [SHELL]*2, tilt)
-
-# 두 배기창은 하나의 중심에서 맥동한다. 경사진 후방 데크 안에 확대 여백을 둔다.
-angle = 12
-deck = (0, 1.506, .395)
-loft(body, deck, [
-    rounded(-.288, .792, -.267, .298, .108), rounded(.038, .853, -.277, .284, .137),
-    rounded(.085, .764, -.241, .244, .103), rounded(.085, .701, -.206, .206, .087),
-    rounded(.061, .654, -.186, .186, .068)
-], [SHELL_D, SHELL, GRAPHITE, INK, INK], (angle, 0, 0))
-c, s = cos(radians(angle)), sin(radians(angle))
-center = (0, deck[1]+.078*c, deck[2]+.078*s)
-vents = node("Vents", center)
-for z in (-.082, .082):
-    box(vents, (.463, .059, .092), (0, center[1]-z*s, center[2]+z*c),
-        TEAL, glow=1.6, bevel=.017, rot=(angle, 0, 0))
+rangefinder()
+exhaust()
 export("foes/stake")
 
 
