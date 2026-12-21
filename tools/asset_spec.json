@@ -130,5 +130,16 @@
   {"id":"ui/home_core","priority":2,"type":"icon","size":[128,128]},
   {"id":"ui/home_range","priority":2,"type":"icon","size":[128,128]},
   {"id":"ui/home_move","priority":2,"type":"icon","size":[128,128]},
-  {"id":"ui/home_noise","priority":2,"type":"icon","size":[128,128]}
+  {"id":"ui/home_noise","priority":2,"type":"icon","size":[128,128]},
+  {"id":"ui/med_bandage","priority":2,"type":"icon","size":[128,128]},
+  {"id":"ui/med_medkit","priority":2,"type":"icon","size":[128,128]},
+  {"id":"ui/med_iv","priority":2,"type":"icon","size":[128,128]},
+  {"id":"ui/med_stim","priority":2,"type":"icon","size":[128,128]},
+  {"id":"ui/part_tick","priority":2,"type":"icon","size":[128,128]},
+  {"id":"ui/part_sentry","priority":2,"type":"icon","size":[128,128]},
+  {"id":"ui/part_bulwark","priority":2,"type":"icon","size":[128,128]},
+  {"id":"ui/part_kite","priority":2,"type":"icon","size":[128,128]},
+  {"id":"ui/part_stake","priority":2,"type":"icon","size":[128,128]},
+  {"id":"ui/part_mender","priority":2,"type":"icon","size":[128,128]},
+  {"id":"ui/part_sorter","priority":2,"type":"icon","size":[128,128]}
 ]

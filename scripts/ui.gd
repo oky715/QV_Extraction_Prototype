@@ -63,6 +63,14 @@ static func paint(b: Button, c: Color, tag := Color.TRANSPARENT) -> void:
 		b.add_theme_stylebox_override(s[0], p)
 
 
+## 버튼 위에 얹은 그림과 글자가 누르기를 가로채지 않게 한다.
+static func see_through(n: Node) -> void:
+	if n is Control:
+		n.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for c in n.get_children():
+		see_through(c)
+
+
 ## 아이콘 하나. 파일이 없으면 null이다.
 static func icon(path: String, sz: float, c := IVORY) -> TextureRect:
 	var tex := Art.tex("ui/" + path)

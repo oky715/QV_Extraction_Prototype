@@ -572,7 +572,11 @@ func offer(items: Array, p: Vector2) -> void:
 		left.append(e)
 	if left.is_empty():
 		return
-	drop_pile(p, left)
+	var q := drop_pile(p, left)
+	# 희귀 이상 총은 화면 위 안내로도 알린다.
+	if int(q.g) >= 2:
+		var best := pile_best(q.items)
+		say("%s 떨어졌다" % _josa(Inv.entry_name(best), "이", "가"))
 	var heavy := left.any(func(e): return e.t != "gun")
 	text(p + Vector2(0.6, -0.6), "가방이 무겁다" if heavy else Inv.entry_name(left[0]), Color("ffc53d") if heavy else Inv.entry_color(left[0]))
 
@@ -582,6 +586,7 @@ func drop_pile(p: Vector2, items: Array, bag := false) -> Dictionary:
 	for q in piles:
 		if q.p.distance_to(p) < 1.2 and q.bag == bag:
 			q.items.append_array(items)
+			_pile_look(q)
 			return q
 	var n := Node3D.new()
 	n.position = Vector3(p.x, 0, p.y)
@@ -589,9 +594,118 @@ func drop_pile(p: Vector2, items: Array, bag := false) -> Dictionary:
 	var tone := "a0566f" if bag else "6b5b45"
 	Shapes.box(n, Vector3(0.62, 0.34, 0.48), Vector3(0, 0.17, 0), tone)
 	Shapes.box(n, Vector3(0.66, 0.06, 0.12), Vector3(0, 0.36, 0), "ff7ab6" if bag else "ffc53d", 1.4)
-	var q := {"p": p, "items": items, "node": n, "bag": bag}
+	var q := {"p": p, "items": items, "node": n, "bag": bag, "g": -1}
 	piles.append(q)
+	_pile_look(q)
 	return q
+
+
+## 꾸러미 안에서 가장 눈에 띌 것. 총은 등급이 높은 것, 없으면 회복약, 부품, 재료 순서다.
+static func pile_best(items: Array) -> Dictionary:
+	var best := {}
+	var rank := -1
+	for e in items:
+		var r: int = {"gun": 10 + Inv.entry_grade(e), "med": 3, "part": 2, "mat": 1}.get(e.t, 0)
+		if r > rank:
+			rank = r
+			best = e
+	return best
+
+
+## 꾸러미 위 표시: 가장 좋은 물건의 그림이 떠 있고, 고급 이상 총이 있으면 등급 색 빛기둥이 선다.
+## 빛기둥은 등급이 높을수록 높고 굵어서 멀리서도 무엇이 떨어졌는지 안다.
+func _pile_look(q: Dictionary) -> void:
+	var best := pile_best(q.items)
+	q.g = Inv.entry_grade(best) if not best.is_empty() and best.t == "gun" else -1
+	if headless or best.is_empty():
+		return
+	var n: Node3D = q.node
+	var old := n.get_node_or_null("Look")
+	if old:
+		n.remove_child(old)
+		old.queue_free()
+	var look := Node3D.new()
+	look.name = "Look"
+	n.add_child(look)
+	var col := Inv.entry_color(best)
+	var tex := Inv.entry_icon(best)
+	if tex:
+		var sp := Sprite3D.new()
+		sp.texture = tex
+		sp.modulate = col.lightened(0.25)
+		sp.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		sp.no_depth_test = true
+		sp.shaded = false
+		sp.pixel_size = 0.0034 if best.t == "gun" else 0.0042
+		sp.position.y = 1.05
+		sp.render_priority = 2
+		look.add_child(sp)
+		var tw := sp.create_tween().set_loops()
+		tw.tween_property(sp, "position:y", 1.2, 0.9).set_trans(Tween.TRANS_SINE)
+		tw.tween_property(sp, "position:y", 1.05, 0.9).set_trans(Tween.TRANS_SINE)
+	if q.g < 1:
+		return
+	var h: float = 5.0 + 2.0 * int(q.g)
+	for k in [[0.34 + 0.06 * q.g, 0.30], [0.1, 0.75]]:
+		var m := MeshInstance3D.new()
+		var cyl := CylinderMesh.new()
+		cyl.top_radius = k[0] * 0.6
+		cyl.bottom_radius = k[0]
+		cyl.height = h
+		cyl.radial_segments = 16
+		cyl.rings = 1
+		cyl.cap_top = false
+		cyl.cap_bottom = false
+		m.mesh = cyl
+		m.material_override = _beam_mat(col, k[1])
+		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		m.position.y = h / 2.0
+		look.add_child(m)
+		if k[1] < 0.5:
+			var tw := m.create_tween().set_loops()
+			tw.tween_property(m, "scale", Vector3(1.25, 1, 1.25), 0.7).set_trans(Tween.TRANS_SINE)
+			tw.tween_property(m, "scale", Vector3.ONE, 0.7).set_trans(Tween.TRANS_SINE)
+	var disk := MeshInstance3D.new()
+	var dm := CylinderMesh.new()
+	dm.top_radius = 0.9 + 0.15 * q.g
+	dm.bottom_radius = dm.top_radius
+	dm.height = 0.02
+	disk.mesh = dm
+	var flat := StandardMaterial3D.new()
+	flat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	flat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	flat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	flat.albedo_color = Color(col, 0.35)
+	disk.material_override = flat
+	disk.position.y = 0.03
+	look.add_child(disk)
+	var lamp := OmniLight3D.new()
+	lamp.light_color = col
+	lamp.light_energy = 1.2 + 0.4 * q.g
+	lamp.omni_range = 3.5
+	lamp.position.y = 0.8
+	look.add_child(lamp)
+
+
+## 위로 갈수록 옅어지는 빛 재질.
+static func _beam_mat(col: Color, a: float) -> StandardMaterial3D:
+	var gr := Gradient.new()
+	gr.set_color(0, Color(col, 0.0))
+	gr.set_color(1, Color(col, a))
+	var gt := GradientTexture2D.new()
+	gt.gradient = gr
+	gt.fill_from = Vector2(0, 0)
+	gt.fill_to = Vector2(0, 1)
+	gt.width = 4
+	gt.height = 64
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.albedo_texture = gt
+	mat.albedo_color = Color.WHITE
+	return mat
 
 
 ## 플레이어 곁(2 m 안)의 꾸러미. 없으면 빈 사전.
@@ -611,6 +725,8 @@ func _tidy(q: Dictionary) -> void:
 	if q.items.is_empty():
 		q.node.queue_free()
 		piles.erase(q)
+	else:
+		_pile_look(q)
 
 
 ## 꾸러미의 i번째를 가방에 넣는다. 과적(150%)까지 넣을 수 있다.
@@ -622,6 +738,7 @@ func pick_up(q: Dictionary, i: int) -> bool:
 		return false
 	if e.t == "gun":
 		q.items.remove_at(i)
+		say("%s 챙겼다" % _josa(Inv.entry_name(e), "을", "를"))
 	Sfx.play("click")
 	_tidy(q)
 	return true
@@ -650,6 +767,8 @@ func pick_all(q: Dictionary) -> int:
 func swap_from(q: Dictionary, i: int) -> void:
 	var e: Dictionary = q.items[i]
 	q.items[i] = {"t": "gun", "item": player.swap_in(e.item)}
+	_pile_look(q)
+	say("%s 손에 들었다" % _josa(Inv.entry_name(e), "을", "를"))
 
 
 ## 가방에서 꺼내 발밑에 내려놓는다.

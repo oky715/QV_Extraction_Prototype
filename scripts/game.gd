@@ -3,6 +3,8 @@ extends Node
 
 const SAVE_PATH := "user://save.json"
 const GUN_ORDER := ["sparrow", "swarm", "longpole", "hammer", "spark", "awl"]
+## 언제나 받는 기본 지급 총(일반 등급, 죽어도 잃지 않는다). 나머지는 창고에 있어야 들고 나간다.
+const BASIC := ["longpole", "sparrow"]
 const FOE_ORDER := ["tick", "sentry", "bulwark", "kite", "stake", "mender", "sorter"]
 
 var guns: Dictionary
@@ -29,6 +31,11 @@ func _ready() -> void:
 			for k in d:
 				if save.has(k):
 					save[k] = d[k]
+			# 예전에는 작업대로 해금한 총을 기본 지급처럼 장착했다. 그 총은 창고에 일반 등급으로 넣어 준다.
+			for i in 2:
+				var x = save.loadout[i]
+				if x is String and not BASIC.has(x) and guns.has(x):
+					save.loadout[i] = add_arm({"id": x, "g": 0, "tr": []})
 			# 마당이 12칸에서 16칸으로 넓어졌다. 예전 배치는 가운데로 두 칸씩 옮긴다.
 			if not d.has("house_v"):
 				for q in save.layout:
@@ -64,15 +71,15 @@ func store() -> void:
 
 
 ## 장착 칸은 종류 이름(기본 지급품)이나 창고 총의 번호를 가리킨다.
-## 가리키던 총이 없어졌거나 해금되지 않았으면 기본 총으로 되돌린다.
+## 가리키던 총이 창고에 없거나 기본 지급 총이 아니면 기본 총으로 되돌린다.
 func _fix_loadout() -> void:
 	for i in 2:
 		var x = save.loadout[i]
 		if x is String:
-			if not unlocked(x):
-				save.loadout[i] = ["longpole", "sparrow"][i]
+			if not BASIC.has(x):
+				save.loadout[i] = BASIC[i]
 		elif find_arm(int(x)).is_empty() or (i == 1 and not (save.loadout[0] is String) and int(save.loadout[0]) == int(x)):
-			save.loadout[i] = ["longpole", "sparrow"][i]
+			save.loadout[i] = BASIC[i]
 
 
 func find_arm(u: int) -> Dictionary:
@@ -87,7 +94,7 @@ func loadout_item(i: int) -> Dictionary:
 	if x is String:
 		return Inv.basic(x)
 	var a := find_arm(int(x))
-	return a if not a.is_empty() else Inv.basic(["longpole", "sparrow"][i])
+	return a if not a.is_empty() else Inv.basic(BASIC[i])
 
 
 ## 레이드에서 가져온 총을 창고에 넣고 번호를 붙인다.
@@ -116,8 +123,31 @@ func carry_out() -> Dictionary:
 	return out
 
 
+## 작업대 단계로 조립할 수 있는 종류인가.
 func unlocked(gun: String) -> bool:
 	return int(guns[gun].tier) <= int(save.bench)
+
+
+## 작업대에서 일반 등급 총을 조립해 창고에 넣는다. 기본 지급 총은 조립하지 않는다.
+func craft_cost(gun: String) -> Array:
+	return rules.craft.get(gun, [])
+
+
+func can_craft(gun: String) -> bool:
+	var c := craft_cost(gun)
+	return not c.is_empty() and unlocked(gun) and save.scrap >= c[0] and save.chip >= c[1] and save.core >= c[2]
+
+
+func craft(gun: String) -> int:
+	if not can_craft(gun):
+		return -1
+	var c := craft_cost(gun)
+	save.scrap -= c[0]
+	save.chip -= c[1]
+	save.core -= c[2]
+	var u := add_arm({"id": gun, "g": 0, "tr": []})
+	store()
+	return u
 
 
 func max_hp() -> float:

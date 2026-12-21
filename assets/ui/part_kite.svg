@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" fill="#ffffff">
+  <path fill-rule="evenodd" d="M5 64A59 59 0 1 0 123 64A59 59 0 1 0 5 64Z
+    M18 64A46 46 0 1 0 110 64A46 46 0 1 0 18 64Z"/>
+  <path d="M54 60Q42 36 59 27Q71 25 82 32L69 60Z
+    M72 57Q99 59 98 78Q94 89 82 95L64 70Z
+    M67 75Q51 97 36 87Q28 77 29 65L60 62Z"/>
+  <circle cx="64" cy="64" r="12"/>
+</svg>

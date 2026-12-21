@@ -394,6 +394,28 @@ func _test_inv() -> void:
 	Game.save.take = {}
 	Game._fix_loadout()
 	ok(Game.save.loadout.all(func(x): return x is String), "잃은 총은 장착 칸에서 기본 총으로")
+	# 출격 규칙: 기본 지급 총(소총, 소음 권총)이 아닌 종류 이름은 장착할 수 없다.
+	Game.save.loadout = ["awl", "swarm"]
+	Game._fix_loadout()
+	ok(Game.save.loadout == Game.BASIC, "기본 지급이 아닌 총은 창고에 있어야 장착 %s" % [Game.save.loadout])
+	# 작업대 조립: 재료를 내고 일반 등급 총이 창고에 들어간다. 작업대 단계가 모자라면 못 만든다.
+	Game.save.merge({"scrap": 100, "chip": 20, "core": 2, "bench": 0}, true)
+	ok(Game.craft("hammer") < 0 and Game.save.arms.is_empty(), "작업대 단계가 모자라면 조립 불가")
+	var u := Game.craft("swarm")
+	var cc: Array = Game.craft_cost("swarm")
+	ok(u > 0 and Game.find_arm(u).id == "swarm" and int(Game.find_arm(u).g) == 0 and Game.save.scrap == 100 - int(cc[0]), "조립하면 창고에 일반 등급 총")
+	ok(Game.craft("longpole") < 0, "기본 지급 총은 조립하지 않음")
+	Game.save.loadout = [u, "sparrow"]
+	Game._fix_loadout()
+	ok(int(Game.save.loadout[0]) == u and not Game.loadout_item(0).get("free", false), "조립한 총 장착")
+	Game.save.arms.clear()
+	# 바닥 표시: 꾸러미에서 가장 좋은 것은 등급 높은 총이다.
+	var best := World.pile_best([{"t": "mat", "k": "scrap", "n": 3}, {"t": "gun", "item": {"id": "swarm", "g": 1, "tr": []}}, {"t": "gun", "item": {"id": "awl", "g": 3, "tr": []}}, {"t": "med", "k": "iv", "n": 1}])
+	ok(best.t == "gun" and int(best.item.g) == 3, "꾸러미 대표는 가장 높은 등급 총")
+	var bq := w2.drop_pile(w2.player.pos + Vector2(3, 0), [{"t": "gun", "item": {"id": "spark", "g": 2, "tr": []}}, {"t": "med", "k": "bandage", "n": 1}])
+	ok(int(bq.g) == 2, "빛기둥 등급 %d" % int(bq.g))
+	w2.swap_from(bq, 0)
+	ok(int(bq.g) == 0 or int(bq.g) == -1 or bq.items[0].t == "gun", "바꿔 들면 꾸러미 표시가 다시 그려진다")
 	Game.save = keep
 
 
@@ -1350,6 +1372,15 @@ func _shots(dir: String) -> void:
 	w.hud.bagp.toggle_bag()
 	await _wait(0.4)
 	await _snap(dir, "14_bag")
+	# 바닥의 등급 총: 등급마다 빛기둥 색과 높이가 다르다.
+	w.hud.bagp.toggle_bag()
+	var bp: Vector2 = w.player.pos
+	for k in 4:
+		w.drop_pile(bp + Vector2(-4.5 + 3.0 * k, -3.5), [{"t": "gun", "item": {"id": Game.GUN_ORDER[k + 1], "g": k, "tr": []}}])
+	w.drop_pile(bp + Vector2(4.0, 2.5), [{"t": "med", "k": "iv", "n": 1}])
+	w.drop_pile(bp + Vector2(-4.0, 2.5), [{"t": "part", "k": "sentry", "n": 1}])
+	await _wait(0.6)
+	await _snap(dir, "13_beams")
 	# 거점: 창고에 쌓인 등급 총과 챙길 회복약
 	Game.save.arms = [{"id": "swarm", "g": 3, "tr": ["mag", "grip"], "u": 1}, {"id": "awl", "g": 2, "tr": ["barrel"], "u": 2},
 		{"id": "longpole", "g": 1, "tr": ["quick"], "u": 3}, {"id": "hammer", "g": 1, "tr": ["light"], "u": 4}]
@@ -1357,9 +1388,16 @@ func _shots(dir: String) -> void:
 	Game.save.meds = {"bandage": 4, "iv": 1, "stim": 2}
 	Game.save.take = {"bandage": 2}
 	Game.save.loadout = [1, "sparrow"]
-	main.home({})
+	var ha: Home = main.home({})
 	await _wait(1.0)
 	await _snap(dir, "15_home_arms")
+	Game.save.bench = 2
+	Game.save.scrap = 40
+	Game.save.chip = 6
+	ha._pick_slot(0)
+	ha._pick_gun(2)
+	await _wait(0.6)
+	await _snap(dir, "16_armory")
 	Game.save.arms = []
 	Game.save.meds = {}
 	Game.save.take = {}

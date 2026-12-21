@@ -127,6 +127,26 @@ static func entry_color(e: Dictionary) -> Color:
 	return Color("ffe3a3")
 
 
+## 항목의 그림. 회복약과 부품 그림이 아직 없으면 비슷한 그림으로 대신한다.
+static func entry_icon(e: Dictionary) -> Texture2D:
+	match e.t:
+		"gun":
+			return Art.tex("ui/gun_" + e.item.id)
+		"mat":
+			return Art.tex("ui/res_" + e.k)
+		"med":
+			var m := Art.tex("ui/med_" + e.k)
+			return m if m else Art.tex("ui/btn_heal")
+		"part":
+			var q := Art.tex("ui/part_" + e.k)
+			return q if q else Art.tex("ui/foe_" + e.k)
+	return null
+
+
+static func entry_grade(e: Dictionary) -> int:
+	return int(e.item.get("g", 0)) if e.t == "gun" else 0
+
+
 static func entry_text(e: Dictionary) -> String:
 	if e.t == "gun":
 		return entry_name(e)

@@ -603,6 +603,11 @@ func _controls(pl: Player) -> void:
 		if k == "dash" and pl.dash_cd > 0.0:
 			draw_arc(c, r, -PI / 2, -PI / 2 + TAU * (1.0 - pl.dash_cd / float(Game.rules.player.dash_cd)), 48, CREAM, 4, true)
 		var ic := Art.tex("ui/gun_" + other.id if k == "swap" else "ui/btn_" + ("heal" if k == "heal2" else k))
+		# 치료 버튼은 빠른 칸에 건 회복약의 그림을 쓴다.
+		if k == "heal" or k == "heal2":
+			var qk := q0 if k == "heal" else q1
+			if qk != "" and Art.tex("ui/med_" + qk):
+				ic = Art.tex("ui/med_" + qk)
 		if ic:
 			var sz := Vector2(r * 1.7, r * 0.85) if k == "swap" else Vector2(r * 1.1, r * 1.1)
 			draw_texture_rect(ic, Rect2(c - sz / 2, sz), false, ink)
@@ -668,7 +673,11 @@ func _draw_mini() -> void:
 		if not q.open:
 			mini.draw_rect(Rect2(c + (q.p - pl.pos).rotated(World.CAM_YAW) * s - Vector2(2.5, 2.5), Vector2(5, 5)), RIVAL if q.get("bag", false) else (Color("b79cff") if q.fuse else (Color("ffc53d") if q.get("rich", false) else Color("d9a441"))))
 	for q in world.piles:
-		mini.draw_rect(Rect2(c + (q.p - pl.pos).rotated(World.CAM_YAW) * s - Vector2(3, 3), Vector2(6, 6)), RIVAL if q.bag else AMBER, false, 1.5)
+		var at: Vector2 = c + (q.p - pl.pos).rotated(World.CAM_YAW) * s
+		# 고급 이상 총이 든 꾸러미는 등급 색으로 채워 그린다.
+		if int(q.get("g", -1)) >= 1:
+			mini.draw_rect(Rect2(at - Vector2(4, 4), Vector2(8, 8)), Inv.grade_color({"g": q.g}))
+		mini.draw_rect(Rect2(at - Vector2(3, 3), Vector2(6, 6)), RIVAL if q.bag else AMBER, false, 1.5)
 	for e in world.enemies:
 		if e.shown:
 			mini.draw_circle(c + (e.pos - pl.pos).rotated(World.CAM_YAW) * s, 4.0 if e is Raider else 3.5, RIVAL if e is Raider else RED)

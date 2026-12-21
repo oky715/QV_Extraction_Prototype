@@ -97,6 +97,62 @@ func _row_button(t: String, c: Color, on: Callable, w := 0.0, hi := false) -> Bu
 	return b
 
 
+## 아이템 한 칸: 왼쪽에 그림, 오른쪽에 이름과 개수·무게. 총은 등급 색으로 바탕을 칠하고 희귀부터 빛이 번진다.
+static func item_tile(e: Dictionary, sub: String, w: float, hi: bool, on: Callable) -> Button:
+	var c := Inv.entry_color(e)
+	var gr := Inv.entry_grade(e)
+	var gun: bool = e.t == "gun"
+	var bg := Ui.SLATE.lerp(c, 0.26) if gr > 0 else Ui.SLATE
+	var b := Button.new()
+	b.focus_mode = Control.FOCUS_NONE
+	b.custom_minimum_size = Vector2(w, 48)
+	for st in [["normal", bg], ["hover", bg.lightened(0.08)], ["pressed", bg.darkened(0.12)]]:
+		var p := Ui.panel(st[1], 10, 6)
+		p.border_width_left = 5
+		if hi or gr > 0:
+			p.border_width_top = 3 if hi else 2
+			p.border_width_right = p.border_width_top
+			p.border_width_bottom = p.border_width_top
+		p.border_color = Ui.IVORY if hi else c
+		if gr >= 2:
+			p.shadow_color = Color(c, 0.5)
+			p.shadow_size = 6
+		b.add_theme_stylebox_override(st[0], p)
+	b.pressed.connect(on)
+	var h := HBoxContainer.new()
+	h.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	h.offset_left = 11
+	h.offset_right = -6
+	h.add_theme_constant_override("separation", 7)
+	b.add_child(h)
+	var tex := Inv.entry_icon(e)
+	if tex:
+		var q := TextureRect.new()
+		q.texture = tex
+		q.modulate = c.lightened(0.2) if gun else c
+		q.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		q.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		q.custom_minimum_size = Vector2(44, 30) if gun else Vector2(30, 30)
+		q.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		h.add_child(q)
+	var v := VBoxContainer.new()
+	v.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_theme_constant_override("separation", -3)
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	h.add_child(v)
+	v.add_child(Ui.label(Inv.entry_name(e), 14, c.lightened(0.35) if gr > 0 else Ui.IVORY, true))
+	v.add_child(Ui.label(sub, 12, Ui.STONE))
+	Ui.see_through(h)
+	return b
+
+
+static func sub_text(e: Dictionary) -> String:
+	if e.t == "gun":
+		var n: int = e.item.get("tr", []).size()
+		return "무게 %.1f%s" % [Inv.unit_weight(e), " · 특성 %d" % n if n > 0 else ""]
+	return "×%d · %.1f" % [int(e.n), Inv.unit_weight(e) * int(e.n)]
+
+
 # ---------- 바닥 꾸러미 ----------
 
 func _build_pile() -> void:
@@ -108,10 +164,7 @@ func _build_pile() -> void:
 	box.add_child(g)
 	for i in pile.items.size():
 		var e: Dictionary = pile.items[i]
-		var t := Inv.entry_text(e)
-		if e.t != "gun":
-			t += "  %.1f" % (Inv.unit_weight(e) * int(e.n))
-		g.add_child(_row_button(t, Inv.entry_color(e), _tap_pile.bind(i), 168, i == sel))
+		g.add_child(item_tile(e, sub_text(e), 168, i == sel, _tap_pile.bind(i)))
 	if sel >= 0 and sel < pile.items.size() and pile.items[sel].t == "gun":
 		_gun_actions(pile.items[sel].item, true)
 	var row := HBoxContainer.new()
@@ -212,13 +265,13 @@ func _build_bag() -> void:
 	box.add_child(g)
 	for i in list.size():
 		var e: Dictionary = list[i]
-		var t := "%s  %.1f" % [Inv.entry_text(e), Inv.unit_weight(e) * int(e.n)]
+		var t := sub_text(e)
 		if e.t == "med" and pl.quick.has(e.k):
-			t += "  [%d]" % (pl.quick.find(e.k) + 1)
-		g.add_child(_row_button(t, Inv.entry_color(e), _tap_bag.bind(i), 190, i == sel))
+			t += " · 빠른 칸 %d" % (pl.quick.find(e.k) + 1)
+		g.add_child(item_tile(e, t, 190, i == sel, _tap_bag.bind(i)))
 	for j in pl.spare.size():
-		var it: Dictionary = pl.spare[j]
-		g.add_child(_row_button(Inv.gun_name(it), Inv.grade_color(it), _tap_bag.bind(list.size() + j), 190, list.size() + j == sel))
+		var ge := {"t": "gun", "item": pl.spare[j]}
+		g.add_child(item_tile(ge, sub_text(ge), 190, list.size() + j == sel, _tap_bag.bind(list.size() + j)))
 	if list.is_empty() and pl.spare.is_empty():
 		box.add_child(Ui.label("비어 있다", 15, Ui.STONE))
 	if sel >= 0 and sel < list.size():
